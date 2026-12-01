@@ -221,6 +221,27 @@ static void test_settings(void)
     CHECK(parse(good) == APP_MANIFEST_OK);
     /* no settings at all is fine too */
     CHECK(parse("{\"name\":\"a\",\"title\":\"T\",\"abi\":3}") == APP_MANIFEST_OK);
+    /* twelve: four places, each with the two numbers its name fills */
+    {
+        static const char places[] = "{\"name\":\"a\",\"title\":\"T\",\"abi\":3,\"settings\":["
+                                     "{\"key\":\"city1\",\"type\":\"place\",\"title\":\"First\",\"latitude\":"
+                                     "\"lat1\",\"longitude\":\"lon1\"},"
+                                     "{\"key\":\"lat1\",\"type\":\"number\",\"title\":\"L1\"},{\"key\":"
+                                     "\"lon1\",\"type\":\"number\",\"title\":\"O1\"},"
+                                     "{\"key\":\"city2\",\"type\":\"place\",\"title\":\"Second\","
+                                     "\"latitude\":\"lat2\",\"longitude\":\"lon2\"},"
+                                     "{\"key\":\"lat2\",\"type\":\"number\",\"title\":\"L2\"},{\"key\":"
+                                     "\"lon2\",\"type\":\"number\",\"title\":\"O2\"},"
+                                     "{\"key\":\"city3\",\"type\":\"place\",\"title\":\"Third\",\"latitude\":"
+                                     "\"lat3\",\"longitude\":\"lon3\"},"
+                                     "{\"key\":\"lat3\",\"type\":\"number\",\"title\":\"L3\"},{\"key\":"
+                                     "\"lon3\",\"type\":\"number\",\"title\":\"O3\"},"
+                                     "{\"key\":\"city4\",\"type\":\"place\",\"title\":\"Fourth\","
+                                     "\"latitude\":\"lat4\",\"longitude\":\"lon4\"},"
+                                     "{\"key\":\"lat4\",\"type\":\"number\",\"title\":\"L4\"},{\"key\":"
+                                     "\"lon4\",\"type\":\"number\",\"title\":\"O4\"}]}";
+        CHECK(parse(places) == APP_MANIFEST_OK);
+    }
     /* "required": a boolean, and never beside a default */
     {
         static const char required[] =
@@ -277,7 +298,9 @@ static void test_settings(void)
         "\"title\":\"T\"},{\"key\":\"k3\",\"type\":\"text\",\"title\":\"T\"},{\"key\":\"k4\",\"type\":"
         "\"text\",\"title\":\"T\"},{\"key\":\"k5\",\"type\":\"text\",\"title\":\"T\"},{\"key\":\"k6\","
         "\"type\":\"text\",\"title\":\"T\"},{\"key\":\"k7\",\"type\":\"text\",\"title\":\"T\"},{\"key\":"
-        "\"k8\",\"type\":\"text\",\"title\":\"T\"}]}",
+        "\"k8\",\"type\":\"text\",\"title\":\"T\"},{\"key\":\"k9\",\"type\":\"text\",\"title\":\"T\"},"
+        "{\"key\":\"k10\",\"type\":\"text\",\"title\":\"T\"},{\"key\":\"k11\",\"type\":\"text\","
+        "\"title\":\"T\"},{\"key\":\"k12\",\"type\":\"text\",\"title\":\"T\"}]}",
     };
     for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
         CHECK(parse(BAD[i]) == APP_MANIFEST_BAD_SETTING);
@@ -777,6 +800,12 @@ static void test_shared_validation(void)
 
 int main(void)
 {
+    {
+        /* The message states the limit itself, not a number written beside it. */
+        char limit[32];
+        snprintf(limit, sizeof limit, "at most %d,", APP_SETTINGS_MAX);
+        CHECK(strstr(app_manifest_result_text(APP_MANIFEST_BAD_SETTING), limit) != NULL);
+    }
     test_response_formats();
     test_shared_setting_defaults();
     test_id_collisions();

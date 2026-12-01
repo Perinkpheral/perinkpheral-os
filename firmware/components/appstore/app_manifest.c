@@ -6,6 +6,11 @@
 #include "app_abi.h"
 #include "app_manifest_parts.h"
 
+/* A limit as the text of its number, for the messages that state it. */
+#define LIMIT_TEXT_(value) #value
+#define LIMIT_TEXT(value)  LIMIT_TEXT_(value)
+#define SETTINGS_MAX_TEXT  LIMIT_TEXT(APP_SETTINGS_MAX)
+
 _Static_assert(MANIFEST_PICK_PATHS_MAX == JSON_PICK_PATHS_MAX && MANIFEST_PICK_PATH_MAX == JSON_PICK_PATH_MAX,
                "a manifest names as many paths, as long, as the picker takes");
 
@@ -804,9 +809,9 @@ const char *app_manifest_result_text(app_manifest_result_t result)
     case APP_MANIFEST_BAD_HOSTS:
         return "\"hosts\" must be a list of at most 4 host names";
     case APP_MANIFEST_BAD_SETTING:
-        return "\"settings\" must be a list of at most 8, each with a key, a type "
-               "(text, secret, number, choice, toggle, place, url, link) and a title; a place names two "
-               "number settings as its \"latitude\" and \"longitude\"";
+        return "\"settings\" must be a list of at most " SETTINGS_MAX_TEXT
+               ", each with a key, a type (text, secret, number, choice, toggle, place, url, link) and a "
+               "title; a place names two number settings as its \"latitude\" and \"longitude\"";
     case APP_MANIFEST_BAD_INTENT:
         return "\"intents\" must be a list of time_changed, network_up, started";
     case APP_MANIFEST_OTHER_ABI:

@@ -89,11 +89,15 @@ class Sdk(val root: File) {
         return buildList {
             if (polls.any { (it["method"] ?: "GET") != "GET" || it.containsKey("body") }) add("POLL_METHOD")
             if (polls.any { it["manual"] == true }) add("POLL_MANUAL")
+            if ((manifest["settings"] as? List<*>).orEmpty().size > SETTINGS_BEFORE_TWELVE) add("SETTINGS_TWELVE")
         }
     }
 
     companion object {
-        private val MANIFEST_FEATURES = setOf("POLL_METHOD", "RESPONSE_FORMAT", "POLL_MANUAL")
+        private val MANIFEST_FEATURES = setOf("POLL_METHOD", "RESPONSE_FORMAT", "POLL_MANUAL", "SETTINGS_TWELVE")
+
+        /** MANIFEST_SETTINGS_MAX of the firmware before HOST_SINCE_SETTINGS_TWELVE. */
+        private const val SETTINGS_BEFORE_TWELVE = 8
     }
 
     val hostApiVersion: Long by lazy { contract.number("HOST_API_VERSION") }
