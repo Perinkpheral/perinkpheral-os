@@ -1,0 +1,22 @@
+# cppcheck findings judged false, one per line: <id>:<file pattern>[:<line>]. Each with its reason.
+# Linker symbols of embedded files: start and end of one object.
+subtractPointers:firmware/main/web_server.c
+syntaxError:firmware/main/launcher.c
+# APP_FILE_MODULE is a string literal macro from app_store.h, pasted into a path literal.
+unknownMacro:firmware/main/app_code.c
+unknownMacro:firmware/main/launcher.c
+# taken < count holds when capacity < count; cppcheck assumes capacity >= count.
+incorrectLogicOperator:sdk/lib/app_values.c
+# Vendor configuration error: the interpreter's byte order comes from the toolchain.
+preprocessorErrorDirective:firmware/components/wasm3/wasm3/wasm3_defs.h
+# Tests: an allocation failure fails the test the same way a crash does.
+nullPointerOutOfMemory:firmware/test/*
+nullPointerOutOfResources:firmware/test/*
+# Tests: CHECK() records a failure and goes on, so a checked condition is not a guard.
+nullPointerRedundantCheck:firmware/test/*
+negativeIndex:firmware/test/*
+arrayIndexOutOfBoundsCond:firmware/test/*
+# copy() fills every field of `shown` through app_text_add().
+uninitvar:sdk/lib/app_ui.c
+# Tests pass made-up addresses that are never dereferenced.
+intToPointerCast:firmware/test/host/test_app.c

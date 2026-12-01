@@ -1,0 +1,16 @@
+{
+  "name": "Name",
+  "wifi": "Wi-Fi",
+  "connecting": "Connecting",
+  "setup_mode": "Setup mode",
+  "off": "Off",
+  "ip_address": "IP address",
+  "firmware": "Perinkpheral OS",
+  "unit_kb_free": " KB free",
+  "ram": "RAM",
+  "flash": "Flash",
+  "store": "KV",
+  "unit_h": " h ",
+  "unit_min": " min",
+  "uptime": "Uptime"
+}

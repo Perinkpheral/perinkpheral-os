@@ -1,0 +1,8 @@
+{
+  "app": "sdk/apps/hello",
+  "at": 1794832230,
+  "tz": "Europe/Moscow",
+  "font": "departure",
+  "language": "ru",
+  "steps": ["brownout", "shot discharged", "press 4", "shot after-press"]
+}

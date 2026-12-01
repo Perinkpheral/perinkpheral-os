@@ -1,0 +1,332 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT
+     The device's page: its markup. tools/perinkpheral page puts style.css and the scripts of js/ into it,
+     in the order it names them, and packs the one page the device serves. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>perINKpheral</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 15' shape-rendering='crispEdges'%3E%3Crect width='15' height='15' fill='%23E9E7E1'/%3E%3Cpath fill='%23141413' d='M6 3h6v1H6zM11 4h1v5H11zM3 6h1v5H3zM3 11h6v1H3z'/%3E%3C/svg%3E">
+<!-- style: style.css -->
+</head>
+<body>
+<div class="shell">
+<nav>
+  <a class="brand" href="#apps" aria-label="perINKpheral">
+    <svg class="mark" viewBox="0 0 11 11" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><path d="M4 1h6v1H4zM9 2h1v5H9zM1 4h1v5H1zM1 9h6v1H1z"/></svg>
+    <svg class="wordmark" viewBox="0 0 67 5" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><path d="M0 0h5v1h-5zM6 0h5v1h-5zM12 0h5v1h-5zM18 0h1v1h-1zM20 0h1v1h-1zM24 0h1v1h-1zM26 0h1v1h-1zM30 0h1v1h-1zM32 0h5v1h-5zM38 0h1v1h-1zM44 0h5v1h-5zM50 0h5v1h-5zM56 0h5v1h-5zM62 0h1v1h-1zM0 1h1v1h-1zM4 1h1v1h-1zM6 1h1v1h-1zM10 1h1v1h-1zM12 1h1v1h-1zM16 1h1v1h-1zM18 1h1v1h-1zM20 1h2v1h-2zM24 1h1v1h-1zM26 1h1v1h-1zM28 1h2v1h-2zM32 1h1v1h-1zM36 1h1v1h-1zM38 1h1v1h-1zM44 1h1v1h-1zM48 1h1v1h-1zM50 1h1v1h-1zM54 1h1v1h-1zM60 1h1v1h-1zM62 1h1v1h-1zM0 2h5v1h-5zM6 2h3v1h-3zM12 2h5v1h-5zM18 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM26 2h2v1h-2zM32 2h5v1h-5zM38 2h5v1h-5zM44 2h3v1h-3zM50 2h5v1h-5zM56 2h5v1h-5zM62 2h1v1h-1zM0 3h1v1h-1zM6 3h1v1h-1zM12 3h1v1h-1zM15 3h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM23 3h2v1h-2zM26 3h1v1h-1zM28 3h2v1h-2zM32 3h1v1h-1zM38 3h1v1h-1zM42 3h1v1h-1zM44 3h1v1h-1zM50 3h1v1h-1zM53 3h1v1h-1zM56 3h1v1h-1zM60 3h1v1h-1zM62 3h1v1h-1zM0 4h1v1h-1zM6 4h5v1h-5zM12 4h1v1h-1zM16 4h1v1h-1zM18 4h1v1h-1zM20 4h1v1h-1zM24 4h1v1h-1zM26 4h1v1h-1zM30 4h1v1h-1zM32 4h1v1h-1zM38 4h1v1h-1zM42 4h1v1h-1zM44 4h5v1h-5zM50 4h1v1h-1zM54 4h1v1h-1zM56 4h5v1h-5zM62 4h5v1h-5z"/></svg>
+  </a>
+  <div class="links">
+  <a href="#apps">Installed apps</a>
+  <a href="#catalog">Catalog</a>
+  <a href="#device">Device</a>
+  <a href="#firmware">Firmware</a>
+  <a href="#log">Log</a>
+  <a href="#control" id="nav-control" hidden>Control</a>
+  <a href="#settings">Settings</a>
+  <a href="#about">Credits</a>
+  </div>
+  <p translate="no"><a id="nav-name" href="https://perinkpheral.dev" target="_blank" rel="noopener"></a><br><a id="nav-firmware" href="https://github.com/Perinkpheral/perinkpheral-os/releases" target="_blank" rel="noopener"></a></p>
+</nav>
+<main>
+
+<section data-section="apps">
+  <div class="head apps-head">
+    <h2><span class="apps-heading"><span id="apps-heading-text">Installed apps</span><span id="app-capacity" role="progressbar" aria-labelledby="apps-heading-text" aria-valuemin="0"><span></span></span></span></h2>
+    <button class="quiet toggle" id="auto-update-apps" aria-pressed="false">Auto-update</button>
+    <button class="quiet" id="update-all" hidden>Update all</button>
+  </div>
+  <div class="tiles" id="tiles"><p class="note state" data-state="loading">Loading...</p></div>
+</section>
+
+<section data-section="catalog">
+  <div class="head">
+    <h2>Catalog</h2>
+    <button class="icon" id="refresh-catalog" title="Refresh"></button>
+    <button class="icon" id="open-sources" title="Sources"></button>
+  </div>
+  <div class="search">
+    <label for="catalog-search">Search</label>
+    <div class="rows"><div>
+      <input id="catalog-search" type="search" placeholder="name" autocomplete="off" spellcheck="false">
+      <button type="button" class="quiet" id="clear-catalog-search" title="Clear">&times;</button>
+    </div></div>
+  </div>
+  <div class="catalog" id="catalog-rows"><p class="note state" data-state="loading">Loading...</p></div>
+</section>
+
+<section data-section="device">
+  <div class="narrow">
+    <div class="head"><h2>Device</h2></div>
+    <div class="groups" id="status"><p class="note state" data-state="loading">Loading...</p></div>
+
+    <h3>Screen</h3>
+    <div class="buttons">
+      <button class="quiet" id="screenshot">Screenshot</button>
+    </div>
+
+    <h3>Reset</h3>
+    <div class="buttons">
+      <button class="quiet" id="restart">Restart</button>
+      <button class="quiet" id="enter-recovery">Enter recovery</button>
+      <button class="quiet" id="reset">Factory reset</button>
+    </div>
+  </div>
+</section>
+
+<section data-section="firmware">
+  <div class="narrow">
+    <div class="head"><h2>Firmware</h2></div>
+    <dl class="ota">
+      <dt>Version</dt><dd id="ota-installed">Loading...</dd>
+    </dl>
+
+    <h3>OTA</h3>
+    <dl class="ota" id="ota-latest-row" hidden><dt>Latest</dt><dd id="ota-latest"></dd></dl>
+    <pre class="notes" id="ota-notes" hidden></pre>
+    <div class="buttons">
+      <button class="quiet" id="check-release">Check for updates</button>
+      <button id="ota-update" hidden>Update</button>
+    </div>
+
+    <h3>Custom firmware</h3>
+    <form id="custom-firmware" class="file-row">
+      <label class="file"><input id="image" type="file" accept=".bin" required>
+        <span class="button">Choose file</span><span class="name" id="image-name">No file chosen</span></label>
+      <button id="image-install" disabled>Install</button>
+    </form>
+  </div>
+</section>
+
+<section data-section="log">
+  <div class="head">
+    <h2>Log</h2>
+  </div>
+  <div class="search">
+    <label for="log-search">Search</label>
+    <div class="rows"><div>
+      <input id="log-search" type="search" placeholder="tag, text, address" autocomplete="off" spellcheck="false">
+      <button type="button" class="quiet" id="clear-search" title="Clear">&times;</button>
+    </div></div>
+  </div>
+  <div class="log-panel">
+    <div class="log-tools">
+      <h3>Device log</h3>
+      <button type="button" class="quiet toggle" id="follow-log" aria-pressed="true">Follow</button>
+      <button class="quiet" id="load-log">Refresh</button>
+      <button class="quiet" id="clear-log">Clear</button>
+    </div>
+    <div class="log-view" id="log-lines" translate="no"></div>
+  </div>
+</section>
+
+<section data-section="control">
+  <div class="head"><h2>Control</h2></div>
+  <figure class="screen">
+    <div class="bezel"><img id="screen-image" alt="The device's screen"></div>
+    <div class="keys" id="keys">
+      <button class="quiet" data-key="1" title="Hold: long press">Up</button>
+      <button class="quiet" data-key="2" title="Hold: long press">OK</button>
+      <button class="quiet" data-key="3" title="Hold: long press">Down</button>
+      <button class="quiet" data-key="4" title="Hold: long press">Back</button>
+    </div>
+  </figure>
+</section>
+
+<section data-section="settings">
+  <div class="head narrow"><h2>Settings</h2></div>
+  <div class="tabs narrow" id="tabs">
+    <button data-pane="general">General</button>
+    <button data-pane="time">Time</button>
+    <button data-pane="display">Display</button>
+    <button data-pane="network">Network</button>
+    <button data-pane="language">Language</button>
+    <button data-pane="logging">Log</button>
+  </div>
+  <div class="narrow" id="settings-state"><p class="note state" data-state="loading">Loading...</p></div>
+
+  <form class="pane" id="general">
+    <label for="device_name">Device name</label>
+    <input id="device_name" maxlength="32" autocomplete="off" required>
+    <label for="hostname">Hostname</label>
+    <input id="hostname" disabled>
+    <label for="default_app">Default app</label>
+    <select id="default_app"></select>
+    <label for="menu_idle_min">Menu timeout</label>
+    <select id="menu_idle_min">
+      <option value="1">1 min</option>
+      <option value="5">5 min</option>
+      <option value="15">15 min</option>
+      <option value="30">30 min</option>
+      <option value="60">1 h</option>
+    </select>
+    <label for="power_saving">Power saving</label>
+    <select id="power_saving">
+      <option value="0">Disabled</option>
+      <option value="1">Always</option>
+      <option value="2">Auto</option>
+    </select>
+    <button>Save</button>
+  </form>
+
+  <form class="pane" id="logging">
+    <label for="log_level">Log level</label>
+    <div class="rows"><div>
+      <select id="log_level">
+        <option value="1">Errors</option>
+        <option value="2">Warnings</option>
+        <option value="3">Information</option>
+      </select>
+      <button type="button" class="quiet toggle" id="log_enabled" aria-pressed="true">Logging enabled</button>
+    </div></div>
+    <button>Save</button>
+  </form>
+
+  <div class="pane" id="time">
+    <form id="time-zone">
+      <label for="clock-value">Date and time</label>
+      <div class="rows"><div>
+        <input id="clock-value" type="datetime-local" step="60">
+        <button type="button" class="quiet toggle" id="time_auto" aria-pressed="true">Automatic</button>
+      </div></div>
+      <label for="tz-city">Time zone</label>
+      <div class="rows"><div>
+        <select id="tz-city"></select>
+        <button type="button" class="quiet" id="tz-detect">Detect</button>
+      </div></div>
+      <div id="tz-own" hidden>
+        <label for="tz">POSIX TZ</label>
+        <input id="tz" maxlength="47" autocomplete="off" spellcheck="false">
+      </div>
+      <label for="ntp_server">NTP server</label>
+      <input id="ntp_server" maxlength="64" autocomplete="off" required>
+      <button>Save</button>
+    </form>
+  </div>
+
+  <form class="pane" id="display">
+    <label for="refresh_full_every">Full refresh</label>
+    <select id="refresh_full_every">
+      <option value="0">Every update</option>
+      <option value="2">Every 2 updates</option>
+      <option value="5">Every 5 updates</option>
+      <option value="10">Every 10 updates</option>
+      <option value="20">Every 20 updates</option>
+      <option value="50">Every 50 updates</option>
+      <option value="255">Never</option>
+    </select>
+    <label for="font">Font</label>
+    <select id="font">
+      <option value="0">Departure Mono</option>
+      <option value="1">Jersey</option>
+    </select>
+    <label for="refresh_min_data_s">Min. interval, s</label>
+    <input id="refresh_min_data_s" type="number" min="10" max="3600" required>
+    <label for="refresh_keepalive_h">Forced refresh, h</label>
+    <input id="refresh_keepalive_h" type="number" min="1" max="168" required>
+    <label class="check"><input id="refresh_fast" type="checkbox">Fast refresh</label>
+    <label class="check"><input id="header_clock" type="checkbox">Clock in header</label>
+    <label class="check"><input id="dither" type="checkbox">Dithering</label>
+    <button>Save</button>
+  </form>
+
+  <div class="pane" id="network">
+    <dl class="panel" id="network-now"><dd class="note state" data-state="loading">Loading...</dd></dl>
+    <form id="wifi">
+      <h3>Change network</h3>
+      <label for="wifi-networks">Wi-Fi network</label>
+      <div class="rows"><div>
+        <select id="wifi-networks" required></select>
+        <button type="button" class="quiet" id="scan-networks">Scan networks</button>
+      </div></div>
+      <div id="wifi-manual" hidden>
+        <label for="ssid">SSID</label>
+        <input id="ssid" maxlength="32" autocomplete="off">
+      </div>
+      <label for="password">Password</label>
+      <input id="password" type="password" maxlength="64" autocomplete="off">
+      <button>Connect</button>
+    </form>
+  </div>
+
+  <div class="pane" id="language">
+    <form id="language-form">
+      <label for="language-choice">Language</label>
+      <select id="language-choice"></select>
+      <button>Save</button>
+    </form>
+    <h3>Glyph packs</h3>
+    <div class="offers" id="glyph-rows"><p class="note state" data-state="loading">Loading...</p></div>
+  </div>
+</section>
+
+<!-- include: about.html -->
+
+</main>
+</div>
+
+<dialog id="sources-dialog">
+  <form id="sources">
+    <h2>Sources</h2>
+    <div class="rows" id="source-rows"><p class="note state" data-state="loading">Loading...</p></div>
+    <div class="buttons">
+      <button>Save</button>
+      <button type="button" class="quiet" id="refresh-catalogs">Refresh</button>
+      <button type="button" class="quiet" data-close>Close</button>
+    </div>
+  </form>
+</dialog>
+
+
+<dialog id="updating" class="updating">
+  <svg class="mark" viewBox="0 0 11 11" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><path d="M4 1h6v1H4zM9 2h1v5H9zM1 4h1v5H1zM1 9h6v1H1z"/></svg>
+  <h2 id="updating-title"></h2>
+  <p class="timer" id="updating-timer">0:00</p>
+  <p id="updating-step"></p>
+  <div class="buttons" id="updating-buttons" hidden><button id="updating-reload">Reload</button></div>
+</dialog>
+
+<dialog id="asleep" class="updating asleep" aria-labelledby="asleep-title" aria-describedby="asleep-detail">
+  <svg class="mark" viewBox="0 0 11 11" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><path d="M4 1h6v1H4zM9 2h1v5H9zM1 4h1v5H1zM1 9h6v1H1z"/></svg>
+  <h2 id="asleep-title">Perinkpheral is saving battery</h2>
+  <p id="asleep-detail">Press BACK to wake the device</p>
+</dialog>
+
+<dialog id="confirm-dialog">
+  <form method="dialog">
+    <p id="confirm-text"></p>
+    <pre id="confirm-notes" class="notes" hidden></pre>
+    <div class="buttons">
+      <button value="yes" id="confirm-yes"></button>
+      <button value="no" class="quiet">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="info-dialog">
+  <h2 id="info-dialog-title"></h2>
+  <p class="about" id="info-description" hidden></p>
+  <dl class="facts" id="info-facts"></dl>
+  <div class="buttons"><button type="button" class="quiet" data-close>Close</button></div>
+</dialog>
+
+<dialog id="app-dialog">
+  <form id="app-settings">
+    <h2 id="app-dialog-title" translate="no"></h2>
+    <div id="app-fields"></div>
+    <div class="buttons">
+      <button>Save</button>
+      <button type="button" class="quiet" id="app-companion" hidden>Set up</button>
+      <button type="button" class="quiet" data-close>Close</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toasts" id="toasts"></div>
+
+<!-- data: CITIES ../../system/settings/cities.json -->
+<!-- defines: ../../components/appstore/include/catalog.h CATALOG_INSTALLED_MAX CATALOG_SOURCES_MAX ../../../sdk/lib/manifest_limits.h MANIFEST_SETTING_VALUE_MAX MANIFEST_LIST_ITEM_MAX MANIFEST_AUTHOR_MAX -->
+<!-- script: js/i18n.js js/core.js js/pickers.js js/compatibility.js js/apps.js js/device.js js/log.js js/settings.js js/main.js -->
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "app": "sdk/apps/hello",
+  "at": 1794832230,
+  "tz": "Europe/Moscow",
+  "steps": [
+    "shot running",
+    "brownout",
+    "shot discharged",
+    "press 2",
+    "shot after-press",
+    "brownout",
+    "shot discharged-again",
+    "forward 900",
+    "wait 1",
+    "shot after-wait"
+  ]
+}

@@ -1,0 +1,40 @@
+.cache/
+.idea/
+.vscode/
+*.pyc
+__pycache__/
+render/
+# OrcaSlicer command-line report; never a source input.
+/result.json
+ROADMAP.md
+CHANGELOG.md
+hardware/render
+build.log
+build*/
+.gradle/
+# A package of the tools' sources is named build: it is code, not output.
+!tools/core/src/main/kotlin/dev/perinkpheral/core/build/
+firmware/build*/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/test/host/*.dSYM/
+firmware/test/host/test_*
+!firmware/test/host/test_*.c
+firmware/test/host/bench_map
+firmware/test/host/build/
+sdk/apps/*/*.wasm
+.DS_Store
+cmake-build-*/
+docs/guide/source/guide.*.html
+*.actual.png
+docs/guide/*.pdf
+recovery/managed_components/
+recovery/sdkconfig
+recovery/sdkconfig.old
+
+# User manual translations and local PDFs.
+docs/manual/source/manual.*.html
+docs/manual/*.pdf
+docs/manual/.work/
+.kotlin/

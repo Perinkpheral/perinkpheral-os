@@ -1,0 +1,19 @@
+{
+  "name": "Название",
+  "wifi": "Wi-Fi",
+  "connecting": "Подключение",
+  "setup_mode": "Настройка",
+  "off": "Выключен",
+  "ip_address": "IP-адрес",
+  "firmware": "Perinkpheral OS",
+  "unit_kb_free": " КБ свободно",
+  "ram": "RAM",
+  "flash": "Флеш",
+  "store": "KV",
+  "unit_h": " ч ",
+  "unit_min": " мин",
+  "uptime": "Время работы",
+  "manifest": {
+    "title": "О системе"
+  }
+}

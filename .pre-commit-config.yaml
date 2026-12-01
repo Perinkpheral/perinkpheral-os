@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: MIT
+# Commit-time checks. Install once per clone: pre-commit install
+# CI runs the same hooks on every file (the Lint job).
+minimum_pre_commit_version: "4.0.0"
+default_install_hook_types: [pre-commit]
+exclude: >-
+  (?x)^(
+    firmware/components/wasm3/wasm3/|
+    firmware/components/qr/qrcodegen/|
+    firmware/components/gfx/fonts/|
+    firmware/components/gfx/gfx_icon_art\.c|
+    firmware/components/gfx/spelling\.h|
+    firmware/components/map/(include/)?map_land_data\.|
+    firmware/system/settings/cities\.|
+    firmware/managed_components/|
+    recovery/managed_components/|
+    sdk/abi/3/|
+    sdk/abi/3\.txt|
+    assets/fonts/|
+    .*\.(png|bmp|jpg|webp|wasm|bin|pdf|step|3mf|otf|ttf|woff2?)$
+  )
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Simulator mock bodies are byte-exact answers, a missing final newline included.
+      - id: trailing-whitespace
+        exclude: ^(firmware/test/sim|docs/examples/poll-formats/tests)/
+      - id: end-of-file-fixer
+        exclude: ^(firmware/test/sim|docs/examples/poll-formats/tests)/
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-symlinks
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      - id: check-added-large-files
+        # --enforce-all: CI runs every file, not only the added ones.
+        args: [--maxkb=1024, --enforce-all]
+        # The device photographs of the manual and the print archive of the case.
+        exclude: ^(docs/manual/source/pictures/device-[a-z]+\.svg|hardware/step/.*\.zip)$
+      - id: detect-private-key
+
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v23.1.5
+    hooks:
+      - id: clang-format
+        types_or: [c]
+        # The contract headers are frozen text (ABI 3). AppCheckTest edits the specimen by its
+        # exact lines.
+        exclude: ^sdk/(host/|host_api\.h|check/apps/specimen/)
+
+  - repo: local
+    hooks:
+      - id: cppcheck
+        name: cppcheck
+        language: python
+        additional_dependencies: [cppcheck==1.5.3]
+        entry: >-
+          cppcheck --std=c11 --language=c --enable=warning,performance,portability
+          --inline-suppr --quiet --error-exitcode=1
+          --suppress=missingIncludeSystem --suppress=missingInclude
+          --suppressions-list=tools/lint/cppcheck-suppressions.txt
+          --include=tools/lint/cppcheck.h
+          --template={file}:{line}:\ {severity}/{id}:\ {message}
+        types: [c]
+        # test_jobs.c includes sim.c: its test callers are not the simulator's.
+        exclude: ^(sdk/(host/|host_api\.h)|firmware/test/host/[a-z_]+_stubs/|tools/simulator/test_jobs\.c)
+
+      - id: ktlint
+        name: ktlint
+        language: script
+        entry: tools/lint/ktlint
+        types: [kotlin]
+        # One JVM for every file; it also downloads ktlint once.
+        require_serial: true
+
+      - id: eslint
+        name: eslint
+        language: node
+        additional_dependencies: [eslint@9.39.5, "@eslint/js@9.39.5", globals@17.14.0]
+        entry: eslint --max-warnings=0
+        files: \.(js|cjs|mjs)$
+
+      - id: text-rules
+        name: text rules
+        language: script
+        entry: tools/lint/text_rules.py
+        types: [text]
+        exclude: \.ru\.|(^|/)ru\.json$|^docs/guide/source/guide\.ru|^docs/manual/source/manual\.ru
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck

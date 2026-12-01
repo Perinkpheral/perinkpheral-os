@@ -1,0 +1,9 @@
+{
+  "name": "setup",
+  "title": "Wi-Fi setup",
+  "author": "Perinkpheral",
+  "version": "1.0.2",
+  "abi": 3,
+  "format": "raw",
+  "system": true
+}

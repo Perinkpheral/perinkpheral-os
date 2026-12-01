@@ -1,0 +1,683 @@
+perINKpheral: user manual
+perINKpheral: руководство пользователя
+
+User manual
+Руководство пользователя
+
+<b>1</b>Before you start
+<b>1</b>Перед началом работы
+
+<b>2</b>First start
+<b>2</b>Первое включение
+
+<b>3</b>Controls
+<b>3</b>Управление
+
+<b>4</b>Applications
+<b>4</b>Приложения
+
+<b>5</b>Everyday use
+<b>5</b>Повседневное использование
+
+<b>6</b>Settings
+<b>6</b>Настройки
+
+<b>7</b>Maintenance
+<b>7</b>Обслуживание
+
+<b>8</b>Troubleshooting
+<b>8</b>Если что-то пошло не так
+
+<b>9</b>Specifications
+<b>9</b>Технические характеристики
+
+Perinkpheral OS / 2026-11-28<br>perinkpheral.dev
+Perinkpheral OS / 28.11.2026<br>perinkpheral.dev
+
+Contents
+Содержание
+
+1. Before you start
+1. Перед началом работы
+
+perINKpheral is a desk display with an e-paper screen. It shows the weather, a calendar, exchange rates and other information. The screen is easy to read in ordinary room light and keeps the picture without power.
+perINKpheral — настольный дисплей с экраном E-Ink. Он показывает погоду, календарь, курсы валют и другие сведения. Экран хорошо читается при обычном освещении и сохраняет изображение без питания.
+
+You will need
+Что понадобится
+
+A USB-C cable and a USB charger or a computer.
+Кабель USB-C и зарядное устройство USB или компьютер.
+
+A smartphone for the first setup.
+Смартфон для первой настройки.
+
+A 2.4 GHz Wi-Fi network and its password.
+Сеть Wi-Fi 2,4 ГГц и пароль от неё.
+
+The device
+Устройство
+
+Back panel: buttons UP, OK, DOWN and BACK.
+Задняя панель: кнопки UP, OK, DOWN и BACK.
+
+USB-C connector for power and charging.
+Разъём USB-C для питания и зарядки.
+
+Part
+Элемент
+
+Purpose
+Назначение
+
+Screen
+Экран
+
+E-paper, 4.2 inches.
+E-Ink, 4,2 дюйма.
+
+Buttons
+Кнопки
+
+Control.
+Управление.
+
+USB-C connector
+Разъём USB-C
+
+Power and charging.
+Питание и зарядка.
+
+Battery
+Аккумулятор
+
+Work without a cable.
+Работа без кабеля.
+
+2. First start
+2. Первое включение
+
+On first start the device is connected to a Wi-Fi network. It takes a few minutes and a smartphone.
+При первом включении устройство подключается к сети Wi-Fi. Это занимает несколько минут, понадобится смартфон.
+
+Connect the cable to a charger or a computer.
+Подключите кабель к зарядному устройству или компьютеру.
+
+Scan this QR code with your phone.
+Отсканируйте этот QR-код телефоном.
+
+Connect the device to a charger or a computer with a USB-C cable. The device turns on, and a QR code appears on the screen.
+Подключите устройство кабелем USB-C к зарядному устройству или компьютеру. Устройство включится, на экране появится QR-код.
+
+Scan the QR code with your phone camera. The phone connects to the <b>Perinkpheral-XXXX</b> network. If your phone reports that the network has no internet access, stay connected to it.
+Отсканируйте QR-код камерой телефона. Телефон подключится к сети <b>Perinkpheral-XXXX</b>. Если телефон сообщит, что сеть без доступа к интернету, не отключайтесь от неё.
+
+The setup page opens. If it does not open automatically, enter <b>192.168.4.1</b> in your browser.
+Откроется страница настройки. Если она не открылась автоматически, введите в браузере адрес <b>192.168.4.1</b>.
+
+Tap <b>Scan networks</b>, select your home Wi-Fi network, enter its password and tap <b>Connect</b>.
+Нажмите <b>Найти сети</b>, выберите домашнюю сеть Wi-Fi, введите пароль и нажмите <b>Подключить</b>.
+
+Press <code>OK</code> on the device to confirm. The device restarts and connects to the home network.
+Подтвердите подключение кнопкой <code>OK</code> на устройстве. Устройство перезагрузится и подключится к домашней сети.
+
+If the password was entered incorrectly, the <b>Perinkpheral-XXXX</b> network appears again after two minutes. Repeat steps 2-5.
+Если пароль введён с ошибкой, через две минуты снова появится сеть <b>Perinkpheral-XXXX</b>. Повторите шаги 2–5.
+
+The device page
+Страница устройства
+
+The device page is where applications are installed and the device is set up. It opens in a browser on a phone or computer in the same Wi-Fi network.
+На странице устройства устанавливаются приложения и настраивается устройство. Она открывается в браузере телефона или компьютера в той же сети Wi-Fi.
+
+Connect your phone back to your home Wi-Fi network.
+Подключите телефон обратно к домашней сети Wi-Fi.
+
+On the device, press and hold <code>BACK</code> to open the menu. Select <b>About</b> and press <code>OK</code> twice. The second page shows the address.
+На устройстве нажмите и удерживайте <code>BACK</code>, чтобы открыть меню. Выберите <b>О системе</b> и дважды нажмите <code>OK</code>. На второй странице указан адрес.
+
+Enter the address in your browser and bookmark the page.
+Введите адрес в браузере и добавьте страницу в закладки.
+
+Language
+Язык
+
+On the device page, open <b>Settings > Language</b>, choose the language and tap <b>Save</b>.
+На странице устройства откройте <b>Настройки > Язык</b>, выберите язык и нажмите <b>Сохранить</b>.
+
+For Russian, install the <b>Cyrillic</b> character set in the same section.
+Для русского языка в том же разделе установите набор символов <b>Кириллица</b>.
+
+Open <b>Device</b> and tap <b>Restart</b>. The device starts in the new language.
+Откройте раздел <b>Устройство</b> и нажмите <b>Перезагрузить</b>. Устройство запустится на новом языке.
+
+The device is ready. Preinstalled applications open from the menu; section 4 explains how to add more.
+Устройство готово к работе. Предустановленные приложения открываются из меню; как добавить другие, описано в разделе 4.
+
+3. Controls
+3. Управление
+
+The device is controlled with four buttons on the back panel. A press is a short tap; to hold a button, keep it pressed for about a second.
+Устройство управляется четырьмя кнопками на задней панели. Нажатие — короткое касание; удержание — около секунды.
+
+Button
+Кнопка
+
+Press
+Нажатие
+
+Hold
+Удержание
+
+<code>UP</code>
+<code>UP</code>
+
+Up the list; increase a value.
+Вверх по списку; увеличить значение.
+
+One page up.
+На страницу вверх.
+
+<code>OK</code>
+<code>OK</code>
+
+Open; confirm.
+Открыть; подтвердить.
+
+In the menu: move an application.
+В меню: переместить приложение.
+
+<code>DOWN</code>
+<code>DOWN</code>
+
+Down the list; decrease a value.
+Вниз по списку; уменьшить значение.
+
+One page down.
+На страницу вниз.
+
+<code>BACK</code>
+<code>BACK</code>
+
+Back; close the application.
+Назад; закрыть приложение.
+
+Open the menu.
+Открыть меню.
+
+The hints at the bottom of the screen show what <code>OK</code> and <code>BACK</code> do.
+Подсказки внизу экрана показывают, что делают <code>OK</code> и <code>BACK</code>.
+
+Hold BACK: the menu.
+Удержание BACK: меню.
+
+Hold BACK and press UP or DOWN: the next application.
+Удержание BACK и нажатие UP или DOWN: соседнее приложение.
+
+Hold UP and BACK for 10 seconds: restart.
+Удержание UP и BACK 10 секунд: перезагрузка.
+
+Combination
+Сочетание
+
+Action
+Действие
+
+<code>BACK</code> + <code>UP</code> / <code>DOWN</code>
+<code>BACK</code> + <code>UP</code> / <code>DOWN</code>
+
+Hold <code>BACK</code> and press <code>UP</code> or <code>DOWN</code> to switch to the previous or next application.
+Удерживайте <code>BACK</code> и нажмите <code>UP</code> или <code>DOWN</code>, чтобы перейти к предыдущему или следующему приложению.
+
+<code>UP</code> + <code>BACK</code>
+<code>UP</code> + <code>BACK</code>
+
+Hold both for 10 seconds to restart the device if it stops responding.
+Удерживайте обе кнопки 10 секунд, чтобы перезагрузить устройство, если оно перестало отвечать.
+
+The menu
+Меню
+
+The menu lists the installed applications. Select an application with <code>UP</code> and <code>DOWN</code> and press <code>OK</code> to open it.
+В меню перечислены установленные приложения. Выберите приложение кнопками <code>UP</code> и <code>DOWN</code> и нажмите <code>OK</code>, чтобы его открыть.
+
+To change the order, select an application and hold <code>OK</code>.
+Чтобы изменить порядок, выберите приложение и удерживайте <code>OK</code>.
+
+Move it with <code>UP</code> and <code>DOWN</code>.
+Переместите его кнопками <code>UP</code> и <code>DOWN</code>.
+
+Press <code>OK</code> to place it, or <code>BACK</code> to cancel.
+Нажмите <code>OK</code>, чтобы оставить его на новом месте, или <code>BACK</code> для отмены.
+
+4. Applications
+4. Приложения
+
+Several applications come preinstalled; more are in the catalog on the device page. The device holds up to 24.
+Несколько приложений уже установлены, остальные — в каталоге на странице устройства. Устройство вмещает до 24.
+
+Installing
+Установка
+
+Catalog on the device page.
+Каталог на странице устройства.
+
+Open the device page and go to <b>Catalog</b>.
+Откройте страницу устройства и перейдите в <b>Каталог</b>.
+
+Tap <b>Install</b> next to the application. The device downloads it and opens it on the screen.
+Нажмите <b>Установить</b> рядом с приложением. Устройство загрузит его и откроет на экране.
+
+Setting up
+Настройка
+
+Some applications need information: Weather needs a city, a calendar needs a link to it. Until it is entered, the application asks for it on the screen.
+Некоторым приложениям нужны данные: Погоде — город, календарю — ссылка на него. Пока данные не введены, приложение просит их на экране.
+
+The application waits for settings.
+Приложение ждёт настроек.
+
+After saving.
+После сохранения.
+
+Open <b>Installed apps</b> on the device page and tap the gear on the application.
+Откройте <b>Мои приложения</b> на странице устройства и нажмите шестерёнку на приложении.
+
+Fill in the fields and tap <b>Save</b>. The application updates within a minute.
+Заполните поля и нажмите <b>Сохранить</b>. Приложение обновится в течение минуты.
+
+Updating and removing
+Обновление и удаление
+
+What it does
+Что делает
+
+Update
+Обновить
+
+Installs a new version of the application. Settings are kept.
+Устанавливает новую версию приложения. Настройки сохраняются.
+
+Update all
+Обновить все
+
+Updates every application with a new version.
+Обновляет все приложения, у которых есть новая версия.
+
+Auto-update
+Автообновление
+
+Updates applications once a day automatically.
+Обновляет приложения автоматически раз в день.
+
+Remove
+Удалить
+
+Removes the application. Its settings are kept for a reinstall until another application needs their space.
+Удаляет приложение. Его настройки сохраняются для повторной установки, пока их место не понадобится другому приложению.
+
+5. Everyday use
+5. Повседневное использование
+
+Applications update their data automatically, and the screen redraws when something changes.
+Приложения обновляют данные автоматически, экран перерисовывается при изменениях.
+
+What is on the screen
+Что на экране
+
+The default application is chosen in <b>Settings > Appearance > Default app</b>. It opens after a restart and returns when the menu stays idle for five minutes.
+Приложение по умолчанию выбирается в <b>Настройки > Внешний вид > По умолчанию</b>. Оно открывается после перезагрузки и возвращается через пять минут простоя меню.
+
+Area
+Область
+
+What it shows
+Что показывает
+
+Top left
+Сверху слева
+
+Wi-Fi icon. A crossed-out icon means the device is offline.
+Значок Wi-Fi. Перечёркнутый значок означает, что устройство без сети.
+
+Top right
+Сверху справа
+
+Date or time.
+Дата или время.
+
+Bottom line
+Внизу
+
+Hints for the buttons.
+Подсказки к кнопкам.
+
+Applications that keep counting, such as a timer, show their status at the top of the screen.
+Приложения, которые продолжают отсчёт, например таймер, показывают своё состояние вверху экрана.
+
+E-paper briefly flashes when the picture changes. This is normal.
+При смене изображения экран E-Ink коротко мигает. Это нормально.
+
+Notifications
+Уведомления
+
+Notifications, such as a finished timer or an upcoming meeting, appear over any screen. Press <code>OK</code> or <code>BACK</code> to close a notification.
+Уведомления, например о сработавшем таймере или о скорой встрече, появляются поверх любого экрана. Чтобы закрыть уведомление, нажмите <code>OK</code> или <code>BACK</code>.
+
+Power and battery
+Питание и аккумулятор
+
+The device works from a USB charger or from its battery. The battery charges while the cable is connected.
+Устройство работает от зарядного устройства USB или от аккумулятора. Аккумулятор заряжается, пока подключён кабель.
+
+Power saving is set in <b>Settings > General > Power saving</b>:
+Экономия батареи настраивается в <b>Настройки > Основные > Экономия батареи</b>:
+
+Mode
+Режим
+
+How the device works
+Как работает устройство
+
+Disabled
+Выкл
+
+Always connected. For work from a charger.
+Всегда на связи. Для работы от зарядного устройства.
+
+Always
+Всегда
+
+Connects for updates every five minutes or less often and sleeps in between. For work from the battery.
+Подключается для обновлений раз в пять минут или реже и спит в промежутках. Для работы от аккумулятора.
+
+Auto
+Авто
+
+Stays connected while plugged into a computer and saves power otherwise.
+Остаётся на связи при подключении к компьютеру и экономит энергию в остальное время.
+
+With power saving on, the device page opens for two minutes after any button press.
+При экономии батареи страница устройства открывается в течение двух минут после нажатия любой кнопки.
+
+When the battery runs out, the device shows <b>Battery low</b> and keeps it on the screen. Connect the charger; the device starts after a press of any button, or by itself within 15 minutes.
+Когда аккумулятор разряжается, устройство показывает <b>Батарея разряжена</b> и оставляет надпись на экране. Подключите зарядку: устройство запустится после нажатия любой кнопки или само в течение 15 минут.
+
+6. Settings
+6. Настройки
+
+Settings are changed on the device or on its page. To open them on the device, hold <code>BACK</code>, select <b>Settings</b> and press <code>OK</code>.
+Настройки меняются на устройстве или на его странице. Чтобы открыть их на устройстве, удерживайте <code>BACK</code>, выберите <b>Настройки</b> и нажмите <code>OK</code>.
+
+Settings on the device.
+Настройки на устройстве.
+
+Appearance.
+Внешний вид.
+
+<code>UP</code> and <code>DOWN</code> choose a value, <code>OK</code> saves it, <code>BACK</code> cancels.
+<code>UP</code> и <code>DOWN</code> выбирают значение, <code>OK</code> сохраняет, <code>BACK</code> отменяет.
+
+Section
+Раздел
+
+What is set
+Что настраивается
+
+General
+Основные
+
+Date and time, time zone, power saving.
+Дата и время, часовой пояс, экономия батареи.
+
+Apps
+Приложения
+
+Removing applications.
+Удаление приложений.
+
+Appearance
+Внешний вид
+
+Font, clock in the header, default application, idle time of the menu.
+Шрифт, часы в заголовке, приложение по умолчанию, время ожидания меню.
+
+Display
+Экран
+
+How often the screen refreshes and cleans itself.
+Частота обновления и очистки экрана.
+
+Wi-Fi
+Wi-Fi
+
+Network, IP address, connecting to another network.
+Сеть, IP-адрес, подключение к другой сети.
+
+Restart
+Перезапуск
+
+Restarts the device.
+Перезагружает устройство.
+
+Reset
+Сброс
+
+Returns the factory settings (section 7).
+Возвращает заводские настройки (раздел 7).
+
+On the device page, <b>Settings</b> holds the device name, Wi-Fi, time, language and display; <b>Device</b> holds its status, a screenshot of the screen and restart.
+На странице устройства в разделе <b>Настройки</b> собраны название устройства, Wi-Fi, время, язык и экран; в разделе <b>Устройство</b> — состояние, снимок экрана и перезагрузка.
+
+7. Maintenance
+7. Обслуживание
+
+Firmware update
+Обновление прошивки
+
+Applications and settings are kept during an update.
+Приложения и настройки при обновлении сохраняются.
+
+Connect the device to power.
+Подключите устройство к питанию.
+
+On the device page, open <b>Firmware</b> and tap <b>Check for updates</b>. If a new version is available, tap <b>Update</b>.
+На странице устройства откройте <b>Прошивка</b> и нажмите <b>Проверить обновления</b>. Если доступна новая версия, нажмите <b>Обновить</b>.
+
+The device restarts into update mode and shows the new version. Press <code>OK</code> to confirm.
+Устройство перезагрузится в режим обновления и покажет новую версию. Подтвердите кнопкой <code>OK</code>.
+
+Wait for the update to finish. The device restarts, and the page shows the result.
+Дождитесь окончания обновления. Устройство перезагрузится, а страница покажет результат.
+
+Keep the device powered and the page open during the update.
+Не отключайте питание и не закрывайте страницу во время обновления.
+
+Firmware on the device page.
+Прошивка на странице устройства.
+
+Confirmation on the device.
+Подтверждение на устройстве.
+
+Restart and factory reset
+Перезагрузка и сброс настроек
+
+How
+Как
+
+<b>Settings > Restart</b> on the device, or <b>Device > Restart</b> on the page. Settings and applications are kept.
+<b>Настройки > Перезапуск</b> на устройстве или <b>Устройство > Перезагрузить</b> на странице. Настройки и приложения сохраняются.
+
+Factory reset
+Сброс к заводским настройкам
+
+<b>Settings > Reset</b> on the device, confirm with <code>OK</code>. Device and application settings and the Wi-Fi network are erased; installed applications stay. After the reset, set up Wi-Fi again (section 2).
+<b>Настройки > Сброс</b> на устройстве, подтвердите кнопкой <code>OK</code>. Настройки устройства и приложений, а также сеть Wi-Fi удаляются; установленные приложения остаются. После сброса заново настройте Wi-Fi (раздел 2).
+
+Recovery mode
+Режим восстановления
+
+Recovery mode installs firmware from a file. Use it if the device does not start after an update. <code>BACK</code> leaves recovery mode without installing.
+Режим восстановления устанавливает прошивку из файла. Он пригодится, если устройство не запускается после обновления. Кнопка <code>BACK</code> выходит из него без установки.
+
+Hold BACK while the device restarts.
+Удерживайте BACK во время перезагрузки.
+
+The address of the recovery page.
+Адрес страницы восстановления.
+
+Download <b>perinkpheral.bin</b> from the latest <a href="https://github.com/Perinkpheral/perinkpheral-os/releases/latest">release</a>.
+Скачайте файл <b>perinkpheral.bin</b> из последнего <a href="https://github.com/Perinkpheral/perinkpheral-os/releases/latest">выпуска</a>.
+
+Hold <code>UP</code> and <code>BACK</code> for 10 seconds. When the device restarts, release <code>UP</code> and keep holding <code>BACK</code> for 3 more seconds.
+Удерживайте <code>UP</code> и <code>BACK</code> 10 секунд. Когда устройство начнёт перезагрузку, отпустите <code>UP</code> и удерживайте <code>BACK</code> ещё 3 секунды.
+
+Open the address shown on the screen. If the page does not open, connect to the <b>perink-recovery</b> network and enter <b>192.168.4.1</b>.
+Откройте адрес, указанный на экране. Если страница не открывается, подключитесь к сети <b>perink-recovery</b> и введите <b>192.168.4.1</b>.
+
+Choose the file, tap <b>Install firmware</b> and confirm with <code>OK</code> on the device.
+Выберите файл, нажмите <b>Install firmware</b> и подтвердите кнопкой <code>OK</code> на устройстве.
+
+8. Troubleshooting
+8. Если что-то пошло не так
+
+Problem
+Неисправность
+
+Solution
+Способ устранения
+
+The device does not respond to buttons.
+Устройство не реагирует на кнопки.
+
+Wait for the screen to finish refreshing. If that does not help, hold <code>UP</code> and <code>BACK</code> for 10 seconds. The device restarts.
+Дождитесь окончания обновления экрана. Если это не помогло, удерживайте <code>UP</code> и <code>BACK</code> 10 секунд. Устройство перезагрузится.
+
+The Wi-Fi icon is crossed out.
+Значок Wi-Fi перечёркнут.
+
+Check that the router works. The device reconnects automatically. To enter a new password, wait two minutes and set up Wi-Fi again (section 2).
+Проверьте, работает ли роутер. Устройство переподключится автоматически. Чтобы ввести новый пароль, подождите две минуты и настройте Wi-Fi заново (раздел 2).
+
+The device page does not open.
+Страница устройства не открывается.
+
+Connect your phone to the same Wi-Fi network as the device. Check the address in <b>About</b>. With power saving on, press any button first.
+Подключите телефон к той же сети Wi-Fi, что и устройство. Проверьте адрес в <b>О системе</b>. При экономии батареи сначала нажмите любую кнопку.
+
+Russian text appears in Latin letters.
+Русский текст написан латиницей.
+
+Install the <b>Cyrillic</b> character set in <b>Settings > Language</b> on the device page.
+Установите набор символов <b>Кириллица</b> в <b>Настройки > Язык</b> на странице устройства.
+
+An application asks for settings.
+Приложение просит настроить его.
+
+Fill in its settings on the device page (section 4).
+Заполните его настройки на странице устройства (раздел 4).
+
+<b>No network</b> on the screen.
+На экране <b>Нет сети</b>.
+
+The device is offline. See the crossed-out Wi-Fi icon above.
+Устройство без связи. См. пункт о перечёркнутом значке Wi-Fi.
+
+<b>No answer</b> on the screen.
+На экране <b>Нет ответа</b>.
+
+The service is unavailable. The application retries automatically.
+Сервис недоступен. Приложение повторит запрос автоматически.
+
+<b>Access denied</b> on the screen.
+На экране <b>Нет доступа</b>.
+
+Check the login and password in the application's settings.
+Проверьте логин и пароль в настройках приложения.
+
+The application has crashed.
+В приложении произошёл сбой.
+
+Press any button. Update the application on the device page.
+Нажмите любую кнопку. Обновите приложение на странице устройства.
+
+The application asks to update Perinkpheral OS.
+Приложение просит обновить Perinkpheral OS.
+
+Update the firmware (section 7).
+Обновите прошивку (раздел 7).
+
+<b>Storage error</b> at startup.
+<b>Ошибка хранилища</b> при включении.
+
+Press <code>OK</code> to clear the storage; installed applications will need to be installed again. Press <code>BACK</code> to start without applications.
+Нажмите <code>OK</code>, чтобы очистить хранилище; приложения потребуется установить заново. Нажмите <code>BACK</code>, чтобы запустить устройство без приложений.
+
+Faint traces of previous images.
+Видны бледные следы прежних изображений.
+
+This is normal for e-paper. The screen is cleaned by a full refresh; its frequency is set in <b>Settings > Display</b>.
+Это нормально для экрана E-Ink. Экран очищается полным обновлением; его частота задаётся в <b>Настройки > Экран</b>.
+
+The device does not start after an update.
+Устройство не запускается после обновления.
+
+Install the firmware in recovery mode (section 7).
+Установите прошивку в режиме восстановления (раздел 7).
+
+9. Specifications
+9. Технические характеристики
+
+Parameter
+Параметр
+
+Value
+Значение
+
+E-paper, 4.2 inches, 400 × 300, black and white
+E-Ink, 4,2 дюйма, 400 × 300, чёрно-белый
+
+Controls
+Управление
+
+4 buttons
+4 кнопки
+
+Processor
+Процессор
+
+ESP32-C6, 160 MHz
+ESP32-C6, 160 МГц
+
+Wireless
+Беспроводная связь
+
+Wi-Fi 6, 2.4 GHz, WPA2 / WPA3
+Wi-Fi 6, 2,4 ГГц, WPA2 / WPA3
+
+Power
+Питание
+
+USB-C, 5 V
+USB-C, 5 В
+
+Li-ion, 3.7 V, 4000 mAh
+Литий-ионный, 3,7 В, 4000 мА·ч
+
+Applications
+Приложения
+
+Up to 24
+До 24
+
+Interface languages
+Языки интерфейса
+
+English, Russian
+Английский, русский
+
+Website
+Сайт
+
+perinkpheral.dev
+perinkpheral.dev

@@ -1,0 +1,437 @@
+# Every push and pull request: the host tests and the layers, the applications in the simulator
+# against the pictures kept of them, the firmware built twice - for release, and for debugging
+# with the development tools, both with the applications firmware/preinstalled.properties
+# names - and its size against the last build of main.
+#
+# Every push to main is a release, once the tests pass: the next version - VERSION, or the last
+# release's with its patch one up, whichever is greater - with both builds and the files of a
+# first flash for each. Its notes are the version's section of CHANGES.md when there is one,
+# else the commits since the last release. The web flasher takes every release from this
+# repository's Pages, made anew after a release. A push elsewhere builds the same, as
+# <version>-<commit>, and releases nothing.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  pull-requests: write
+  actions: read
+
+# One run of main at a time: each takes the version the one before released.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  WASI_SDK_URL: https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+  WASI_SDK_SHA256: b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4
+  CMAKE_URL: https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz
+  CMAKE_SHA256: 5a1133ff103c71eb5120e2cc3de922733e7d8a26a98ae716397e8676adb367bf
+
+jobs:
+  version:
+    name: Version
+    runs-on: [self-hosted, perinkpheral]
+    outputs:
+      next: ${{ steps.version.outputs.next }}
+      build: ${{ steps.version.outputs.build }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: version
+        run: |
+          base=$(tr -d '[:space:]' < VERSION)
+          last=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1 | sed 's/^v//')
+          next=$base
+          if [ -n "$last" ]; then
+            IFS=. read -r major minor patch <<< "$last"
+            next=$(printf '%s\n%s\n' "$base" "$major.$minor.$((patch + 1))" | sort -V | tail -1)
+          fi
+          release=false
+          build="$next-${GITHUB_SHA::7}"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            release=true
+            build=$next
+          fi
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "The build is $build; released: $release" >> "$GITHUB_STEP_SUMMARY"
+
+  lint:
+    name: Lint
+    runs-on: [self-hosted, perinkpheral]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pre-commit
+            ~/.cache/perinkpheral
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml', 'tools/lint/ktlint') }}
+      - run: python -m pip install pre-commit==4.7.0
+      - name: The commit hooks on every file
+        run: pre-commit run --all-files --show-diff-on-failure
+
+  tests:
+    name: Tests
+    runs-on: [self-hosted, perinkpheral]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      # the tools' libraries from the runner's Gradle home, not from Maven Central every run: it answers 429
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: wasi-sdk
+        run: |
+          # Kept in the runner's tool cache: 190 MB is not fetched again by every job.
+          sdk="$RUNNER_TOOL_CACHE/wasi-sdk-34.0-x86_64-linux"
+          if [ ! -x "$sdk/bin/clang" ]; then
+            mkdir -p "$RUNNER_TOOL_CACHE"
+            fresh=$(mktemp -d -p "$RUNNER_TOOL_CACHE")
+            curl --fail -sSL -o "$fresh/wasi-sdk.tar.gz" "$WASI_SDK_URL"
+            echo "$WASI_SDK_SHA256  $fresh/wasi-sdk.tar.gz" | sha256sum -c -
+            tar -xzf "$fresh/wasi-sdk.tar.gz" -C "$fresh"
+            mv -T "$fresh/wasi-sdk-34.0-x86_64-linux" "$sdk" || true
+            rm -rf "$fresh"
+          fi
+          echo "WASI_SDK_PATH=$sdk" >> "$GITHUB_ENV"
+      - name: CMake
+        run: |
+          # The SDK's CMake module is tested by the CLI check; the runners have no CMake of their own.
+          cmake_dir="$RUNNER_TOOL_CACHE/cmake-3.31.6-linux-x86_64"
+          if [ ! -x "$cmake_dir/bin/cmake" ]; then
+            mkdir -p "$RUNNER_TOOL_CACHE"
+            fresh=$(mktemp -d -p "$RUNNER_TOOL_CACHE")
+            curl -sSL -o "$fresh/cmake.tar.gz" "$CMAKE_URL"
+            echo "$CMAKE_SHA256  $fresh/cmake.tar.gz" | sha256sum -c -
+            tar -xzf "$fresh/cmake.tar.gz" -C "$fresh"
+            mv -T "$fresh/cmake-3.31.6-linux-x86_64" "$cmake_dir" || true
+            rm -rf "$fresh"
+          fi
+          echo "$cmake_dir/bin" >> "$GITHUB_PATH"
+      - name: The tools
+        run: tools/perinkpheral > /dev/null
+      - name: Host tests, frozen ABI and the layers
+        run: make -C firmware/test/host test
+      - name: Firmware and application update clients
+        run: |
+          tools/cli/gradlew -p tools/core check
+          tools/cli/gradlew -p tools/cli check
+          for test in firmware/test/web/test_*.js; do node "$test"; done
+      - name: The applications in the simulator
+        run: tools/perinkpheral sim-test firmware/test/sim
+      - name: The poll format examples in the simulator
+        run: tools/perinkpheral sim-test docs/examples/poll-formats/tests
+      - name: The pictures that differ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-pictures
+          path: |
+            firmware/test/sim/**/*.actual.png
+            docs/examples/poll-formats/tests/**/*.actual.png
+          if-no-files-found: ignore
+
+  case:
+    name: Printable enclosure
+    runs-on: [self-hosted, perinkpheral]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/case/requirements.txt
+      - run: python -m pip install -r tools/case/requirements.txt
+      - name: STEP conversion and committed print geometry
+        run: python -m unittest discover -s tools/case -p 'test_*.py'
+
+  firmware:
+    name: Firmware (${{ matrix.flavor }})
+    needs: version
+    runs-on: [self-hosted, perinkpheral]
+    container: espressif/idf:v5.5.5
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [release, debug]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      # the tools' libraries from the runner's Gradle home, not from Maven Central every run: it answers 429
+      # The container's own home is lost with it; this one is kept by the runner. One a
+      # runner: two builds starting in one home at once failed to start Gradle.
+      - run: echo "GRADLE_USER_HOME=$RUNNER_TOOL_CACHE/gradle-$RUNNER_NAME" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: wasi-sdk
+        shell: bash
+        run: |
+          # Kept in the runner's tool cache: 190 MB is not fetched again by every job.
+          sdk="$RUNNER_TOOL_CACHE/wasi-sdk-34.0-x86_64-linux"
+          if [ ! -x "$sdk/bin/clang" ]; then
+            mkdir -p "$RUNNER_TOOL_CACHE"
+            fresh=$(mktemp -d -p "$RUNNER_TOOL_CACHE")
+            curl --fail -sSL -o "$fresh/wasi-sdk.tar.gz" "$WASI_SDK_URL"
+            echo "$WASI_SDK_SHA256  $fresh/wasi-sdk.tar.gz" | sha256sum -c -
+            tar -xzf "$fresh/wasi-sdk.tar.gz" -C "$fresh"
+            mv -T "$fresh/wasi-sdk-34.0-x86_64-linux" "$sdk" || true
+            rm -rf "$fresh"
+          fi
+          echo "WASI_SDK_PATH=$sdk" >> "$GITHUB_ENV"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: The tools
+        shell: bash
+        run: tools/perinkpheral > /dev/null
+      # The applications a first flash carries: the catalog repository at the commit the list
+      # pins, read from there and not from the network by the build.
+      - name: The preinstalled applications' pin
+        id: preinstalled
+        shell: bash
+        run: tools/perinkpheral preinstalled pin firmware/preinstalled.properties >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ steps.preinstalled.outputs.repository }}
+          ref: ${{ steps.preinstalled.outputs.commit }}
+          path: preinstalled-catalog
+      - name: Build
+        shell: bash
+        working-directory: firmware
+        run: |
+          . "$IDF_PATH/export.sh"
+          # Native regression against the same bundled sources as the firmware;
+          # no network is needed by this test, only the saved public MOEX leaf.
+          cmake -S test/mbedtls -B /tmp/mbedtls-host
+          cmake --build /tmp/mbedtls-host --parallel 2
+          ctest --test-dir /tmp/mbedtls-host --output-on-failure
+          export PERINKPHERAL_APPS="$GITHUB_WORKSPACE/preinstalled-catalog"
+          git config --global --add safe.directory "$PERINKPHERAL_APPS"
+          if [ "${{ matrix.flavor }}" = release ]; then
+            # What a device updates itself to: no development tools.
+            export APP_VERSION="${{ needs.version.outputs.build }}"
+            idf.py -B build-release -D SDKCONFIG=build-release/sdkconfig \
+                   -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.release" build
+          else
+            # The development tools in it; a device takes it for the release it is beside.
+            export APP_VERSION="${{ needs.version.outputs.build }}-debug"
+            idf.py -B build-debug -D SDKCONFIG=build-debug/sdkconfig \
+                   -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults" build
+          fi
+          idf.py -B "build-${{ matrix.flavor }}" size --format csv > "../size-${{ matrix.flavor }}.txt"
+      - name: The files of a first flash
+        shell: bash
+        run: |
+          version="${{ needs.version.outputs.build }}"
+          if [ "${{ matrix.flavor }}" = release ]; then
+            tools/perinkpheral flash-manifest firmware/build-release flash "$version"
+          else
+            tools/perinkpheral flash-manifest firmware/build-debug flash "$version-debug" --prefix debug-
+          fi
+          # Read the slots from the same partition binary as the flash manifest.
+          . "$IDF_PATH/export.sh"
+          table="firmware/build-${{ matrix.flavor }}/partition_table/partition-table.bin"
+          partition_size() {
+            python "$IDF_PATH/components/partition_table/parttool.py" --quiet --partition-table-file "$table" \
+              get_partition_info --partition-name "$1" --info size
+          }
+          main_slot=$(partition_size ota_0)
+          recovery_slot=$(partition_size factory)
+          test -n "$main_slot" && test -n "$recovery_slot"
+          image=$(stat -c %s flash/*perinkpheral.bin)
+          recovery_image=$(stat -c %s flash/*perink_recovery.bin)
+          diram=$(awk -F'","' '/^"DIRAM"/ { print $2; exit }' "size-${{ matrix.flavor }}.txt")
+          printf 'image=%s\ndiram=%s\nmain_slot=%s\nrecovery_slot=%s\nrecovery_image=%s\n' \
+            "$image" "$diram" "$((main_slot))" "$((recovery_slot))" "$recovery_image" > "size-${{ matrix.flavor }}.env"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.flavor }}
+          path: flash
+      - name: Keep exact crash symbols
+        run: |
+          mkdir symbols
+          tar -czf "symbols/symbols-${{ matrix.flavor }}.tar.gz" -C "firmware/build-${{ matrix.flavor }}" \
+            perinkpheral.elf perinkpheral.map recovery/perink_recovery.elf recovery/perink_recovery.map
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ matrix.flavor }}
+          path: symbols
+      - uses: actions/upload-artifact@v4
+        with:
+          name: size-${{ matrix.flavor }}
+          path: size-${{ matrix.flavor }}.*
+
+  generated:
+    name: Generated files and guides
+    runs-on: [self-hosted, perinkpheral]
+    env:
+      JAVA_TOOL_OPTIONS: -Djava.awt.headless=true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      # The runner carries what this needs, installed once: build-essential for the
+      # native preview; Chromium's libraries, poppler-utils and the guide's fallback
+      # fonts (fonts-dejavu-core, fonts-liberation, fonts-noto-core) for PDF printing.
+      # Departure Mono is read from assets/fonts.
+      - uses: browser-actions/setup-chrome@v2
+        id: chrome
+      - name: Committed generated files
+        run: tools/perinkpheral check-generated
+      - name: Guide limits and Russian translation
+        run: |
+          tools/perinkpheral check-api
+          tools/perinkpheral check-limits docs/guide/source/guide.html
+          tools/perinkpheral guide-units missing ru > "$RUNNER_TEMP/missing-ru.txt"
+          if [ -s "$RUNNER_TEMP/missing-ru.txt" ]; then
+            cat "$RUNNER_TEMP/missing-ru.txt"
+            exit 1
+          fi
+      - name: Manual Russian translation
+        run: |
+          tools/perinkpheral manual-units missing ru > "$RUNNER_TEMP/manual-missing-ru.txt"
+          if [ -s "$RUNNER_TEMP/manual-missing-ru.txt" ]; then
+            cat "$RUNNER_TEMP/manual-missing-ru.txt"
+            exit 1
+          fi
+      - name: The device page
+        run: tools/perinkpheral page firmware/main/web "$RUNNER_TEMP/page.html" "$RUNNER_TEMP/page.html.gz"
+      - name: Glyph packs and sheets
+        run: tools/perinkpheral glyph-packs --out generated/glyphs --sheet generated/sheets
+      - name: Guides and user manuals
+        env:
+          PDF_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          # Only local guide sources are printed. An isolated hosted runner has
+          # no Chrome sandbox profile; keep its browser data in the run's scratch space.
+          cat > "$RUNNER_TEMP/guide-chrome" <<'SH'
+          #!/bin/sh
+          exec "$PDF_CHROME" --no-sandbox --disable-dev-shm-usage --user-data-dir="$RUNNER_TEMP/guide-chrome-profile" "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/guide-chrome"
+          export CHROME="$RUNNER_TEMP/guide-chrome"
+          tools/perinkpheral guide --out generated/perinkpheral-app-guide.pdf
+          tools/perinkpheral guide --language ru --out generated/perinkpheral-app-guide.ru.pdf
+          tools/perinkpheral manual --out generated/perinkpheral-manual.pdf
+          tools/perinkpheral manual --language ru --out generated/perinkpheral-manual.ru.pdf
+      - name: Guides, glyph packs and sheets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: documentation
+          path: generated
+          if-no-files-found: ignore
+
+  size:
+    name: Size
+    needs: firmware
+    runs-on: [self-hosted, perinkpheral]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: size-*
+          path: now
+          merge-multiple: true
+      - name: Against the last build of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          before=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --branch main --status success \
+                   --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$before" ]; then
+            gh run download "$before" --repo "$GITHUB_REPOSITORY" --pattern 'size-*' --dir was || true
+          fi
+          {
+            echo "### Firmware size"
+            echo
+            echo "| Build | Main image | Against previous | Free in main | Recovery image | Free in recovery | RAM taken | Against previous |"
+            echo "|---|---|---|---|---|---|---|---|"
+            for flavor in release debug; do
+              . "now/size-$flavor.env"
+              now_image=$image; now_recovery_image=$recovery_image; now_diram=$diram
+              free=$((main_slot - now_image))
+              recovery_free=$((recovery_slot - now_recovery_image))
+              was_image=""; was_diram=""
+              if [ -f "was/size-$flavor/size-$flavor.env" ]; then
+                . "was/size-$flavor/size-$flavor.env"; was_image=$image; was_diram=$diram
+              fi
+              delta() { [ -n "$2" ] && printf '%+d' $(($1 - $2)) || echo "-"; }
+              echo "| $flavor | $now_image | $(delta $now_image "$was_image") | $free | $now_recovery_image | $recovery_free | $now_diram | $(delta $now_diram "$was_diram") |"
+            done
+          } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: On the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --body-file report.md --edit-last || gh pr comment "${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --body-file report.md
+
+  release:
+    name: Release
+    needs: [version, lint, tests, firmware, generated, case]
+    if: needs.version.outputs.release == 'true'
+    runs-on: [self-hosted, perinkpheral]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: v${{ needs.version.outputs.next }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.next }}
+        run: |
+          # The version's section of CHANGES.md, its heading aside; without one, the commits
+          # since the last release.
+          awk -v version="$VERSION" '
+            /^## / { if (inside) exit; inside = ($2 == version); next }
+            inside { print }
+          ' CHANGES.md > notes.md
+          if [ ! -s notes.md ]; then
+            last=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
+            git log --no-merges --format='- %s' ${last:+$last..}HEAD > notes.md
+          fi
+          printf '\nA first flash, for release or for debugging: https://perinkpheral.dev/flash. A device on its network updates itself from Firmware, Check for updates.\n' >> notes.md
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'firmware-*' --dir builds
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name documentation --dir documentation
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'symbols-*' --dir symbols
+          gh release create "v$VERSION" builds/firmware-release/* builds/firmware-debug/* \
+            documentation/*.pdf documentation/glyphs/*.glyphs \
+            symbols/*/*.tar.gz hardware/step/rev1/*.step hardware/step/rev1/*.3mf hardware/step/rev1/*.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md
+
+  flasher:
+    name: The flasher's files
+    needs: release
+    uses: ./.github/workflows/flasher.yml

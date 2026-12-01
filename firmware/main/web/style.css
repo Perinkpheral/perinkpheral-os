@@ -1,0 +1,433 @@
+/* SPDX-License-Identifier: MIT
+ * The device's page in the device's own black and paper, as the portal is: Departure Mono,
+ * square boxes with ink borders, a button that lifts when the pointer is over it, a box that
+ * stands above the page with its shadow of ink. Nothing moves but what says work goes on. */
+@font-face { font-family: "Departure Mono"; src: url("departure.woff2") format("woff2"); font-display: swap; }
+:root { --ink: #141413; --paper: #e9e7e1; --dim: #6b6862; --line: #c9c6be; --wood: #b67a55;
+        --wood-edge: #6f4630; --lift: 3px; accent-color: var(--ink); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink);
+       font: 16px/1.6 "Departure Mono", ui-monospace, Menlo, Consolas, monospace;
+       -webkit-font-smoothing: antialiased; }
+h2, h3 { font-weight: 400; line-height: 1.2; margin: 0; }
+a { color: var(--ink); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+::selection { background: var(--ink); color: var(--paper); }
+/* What is hidden stays hidden whatever its own display is. */
+[hidden] { display: none !important; }
+svg.pixels { display: block; fill: currentColor; shape-rendering: crispEdges; }
+
+/* ---- the frame: the menu on the left, a section on the right ---- */
+.shell { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
+nav { border-right: 1px solid var(--ink); padding: 1.5rem 0; display: flex; flex-direction: column;
+      position: sticky; top: 0; height: 100vh; }
+.brand { display: flex; align-items: center; gap: .7rem; margin: 0 1.25rem 2rem; color: var(--ink); }
+.brand .mark { width: 22px; height: 22px; flex: none; } /* two pixels a cell: every stroke as thick */
+.brand .wordmark { height: .95rem; width: auto; }
+nav .links a { display: block; padding: .55rem 1.25rem; color: var(--ink); text-decoration: none; }
+nav .links a:hover { background: var(--line); }
+nav .links a.current { background: var(--ink); color: var(--paper); }
+nav p { margin: auto 1.25rem 0; color: var(--dim); font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere;
+        text-align: center; }
+/* A screen too low for the menu: it goes with the page, not standing in it with its end cut off. */
+@media (max-height: 32rem) { nav { position: static; height: auto; } }
+
+nav p a { color: inherit; }
+
+main { padding: 2rem 2.5rem 4rem; min-width: 0; }
+section { display: none; }
+section.current { display: block; }
+/* A section's head: its name, and on the right what belongs to all of it. */
+.head { display: flex; align-items: center; gap: 1rem; min-height: 2.75rem; margin-bottom: 1.5rem; }
+.head h2 { font-size: 1.75rem; flex: 1; }
+.head button { margin: 0; } /* in the line of the title, not under it */
+.apps-head { flex-wrap: wrap; }
+.apps-heading { display: inline-block; white-space: nowrap; }
+#app-capacity { display: block; height: 3px; margin-top: 6px; background: var(--line); }
+#app-capacity > span { display: block; height: 100%; width: 0; background: var(--ink); }
+h3 { font-size: 1rem; margin: 2.25rem 0 .9rem; padding-bottom: .4rem; border-bottom: 1px solid var(--ink); }
+.count { color: var(--dim); }
+.note { color: var(--dim); margin: .5rem 0 0; }
+/* A place that waits for the device: a line where its content will stand, with Refresh when none came. */
+.state { display: flex; align-items: center; flex-wrap: wrap; gap: .9rem; grid-column: 1 / -1; margin: 0;
+         text-align: left; }
+.state button { margin: 0; }
+#settings-state:not(:empty) ~ .pane { display: none; }
+/* Tiles take all the room there is; text and forms keep a line a person can read. */
+.narrow { max-width: 58rem; }
+
+/* ---- a box of ink lines ---- */
+.panel { border: 1px solid var(--ink); padding: 1.1rem 1.25rem; background: var(--paper); min-width: 0; }
+.panel h3 { margin: 0 0 .75rem; padding: 0; border: none; font-size: .85rem; letter-spacing: .08em;
+            text-transform: uppercase; color: var(--dim); }
+.groups { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr);
+          align-items: start; }
+/* Two columns: the device's own, the longest, beside the network and the memory one over the other. */
+@media (min-width: 66rem) {
+  .groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .groups > :first-child { grid-row: span 2; align-self: stretch; }
+  .groups > :last-child { align-self: end; }
+  /* While the device is asked: the room its facts will take, so that what is under them stays put. */
+  .groups:has(> .state) { min-height: 12rem; }
+  .groups > .state { align-self: start; }
+}
+
+/* ---- what happened, in the corner ---- */
+.toasts { position: fixed; top: 1rem; right: 1rem; z-index: 10; display: grid; gap: .6rem;
+          width: min(22rem, calc(100vw - 2rem)); pointer-events: none; }
+.toast { pointer-events: auto; padding: .75rem 1rem; color: var(--ink); background: var(--paper); border: 1px solid var(--ink);
+         box-shadow: 4px 4px 0 var(--ink); cursor: pointer; animation: drop .15s ease-out; }
+.toast.passive { pointer-events: none; }
+.toast.error { color: var(--paper); background: var(--ink); box-shadow: 4px 4px 0 var(--dim); }
+.toast.busy::after { content: ""; animation: dots 1.2s steps(1) infinite; }
+@keyframes drop { from { opacity: 0; transform: translateY(-.5rem); } }
+
+/* ---- facts: a name and its value a line, the two near enough to be read together ---- */
+dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .3rem 1.25rem; margin: 0; }
+dt { color: var(--dim); }
+dd { margin: 0; text-align: right; overflow-wrap: break-word; white-space: pre-line; min-width: 0; }
+.facts dd { text-align: left; }
+/* What an application is: its addresses whole, one a line. */
+#info-dialog { width: min(42rem, calc(100vw - 2rem)); }
+
+/* ---- scroll bars: ink on paper, square, never the system's grey ---- */
+html { scrollbar-color: var(--ink) var(--paper); }
+* { scrollbar-width: thin; }
+::-webkit-scrollbar { width: 10px; height: 10px; background: var(--paper); }
+::-webkit-scrollbar-thumb { background: var(--ink); border: 3px solid var(--paper); }
+::-webkit-scrollbar-corner { background: var(--paper); }
+
+/* ---- choosers: what opens from a list or a date, a box above the page (pickers.js) ---- */
+.chooser { position: fixed; z-index: 30; margin: 0; overflow: auto; color: var(--ink); background: var(--paper);
+           border: 1px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); outline: none; }
+.listbox { max-width: calc(100vw - 16px); padding: .25rem 0; }
+.listbox .option { padding: .4rem .7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.listbox .option.active { background: var(--line); }
+.listbox .option[aria-selected=true] { background: var(--ink); color: var(--paper); }
+.listbox .option[aria-disabled=true] { color: var(--dim); cursor: default; }
+.listbox .group { padding: .5rem .7rem .2rem; color: var(--dim); font-size: .85rem; }
+.calendar { width: 19.5rem; padding: .75rem; }
+.calendar .month { display: flex; align-items: center; justify-content: space-between; margin-bottom: .5rem; }
+.calendar .step, .calendar .day { margin: 0; height: 2.2rem; padding: 0; color: var(--ink); background: transparent;
+                                  border: 1px solid transparent; transition: none; }
+.calendar .step { width: 2.2rem; font-size: 1.2rem; }
+.calendar .step:hover:not(:disabled), .calendar .day:hover:not(:disabled) { transform: none; box-shadow: none;
+                                                                             border-color: var(--ink); }
+.calendar .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.calendar .weekday { text-align: center; color: var(--dim); font-size: .8rem; padding: .2rem 0; }
+.calendar .day.today { text-decoration: underline; text-underline-offset: .2em; }
+.calendar .day[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.calendar button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.calendar .time { display: flex; align-items: center; gap: .4rem; margin-top: .75rem; padding-top: .75rem;
+                  border-top: 1px solid var(--line); }
+.calendar .time > span:first-child { color: var(--dim); margin-right: auto; }
+.calendar .part { width: 2.8rem; height: 2.2rem; padding: 0; text-align: center; }
+.calendar .time .quiet { margin: 0 0 0 .5rem; padding: 0 .8rem; height: 2.2rem; }
+
+/* ---- forms ---- */
+label { display: block; margin: 1rem 0 .3rem; color: var(--dim); }
+input, select, textarea { width: 100%; padding: .5rem .7rem; font: inherit; color: var(--ink);
+                          background: transparent; border: 1px solid var(--ink); border-radius: 0; }
+input, select { height: 2.75rem; }
+textarea { resize: vertical; }
+:focus { outline: none; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
+button:focus-visible, a:focus-visible, label.file input:focus-visible + .button { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* A list's arrow is the page's own: a chevron of two strokes. */
+select { appearance: none; padding-right: 2.4rem; cursor: pointer;
+         background: no-repeat right .8rem center / .7rem .45rem
+         url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23141413' stroke-width='2'/%3E%3C/svg%3E"); }
+/* A date and time open the page's own calendar (pickers.js): the browser's button gives way to a
+ * calendar of the page's pixels. */
+input[type=datetime-local] { padding-right: 2.4rem; cursor: pointer;
+  background: no-repeat right .75rem center / .85rem .85rem
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M0 2h12v10H0zM1 5v6h10V5zM2 0h2v3H2zM8 0h2v3H8z' fill='%23141413' fill-rule='evenodd'/%3E%3C/svg%3E"); }
+input[type=datetime-local]:disabled { background-image: none; cursor: default; }
+input[type=datetime-local]::-webkit-calendar-picker-indicator { display: none; }
+input[type=datetime-local]::-webkit-datetime-edit-year-field:focus,
+input[type=datetime-local]::-webkit-datetime-edit-month-field:focus,
+input[type=datetime-local]::-webkit-datetime-edit-day-field:focus,
+input[type=datetime-local]::-webkit-datetime-edit-hour-field:focus,
+input[type=datetime-local]::-webkit-datetime-edit-minute-field:focus,
+input[type=datetime-local]::-webkit-datetime-edit-ampm-field:focus { background: var(--ink); color: var(--paper); }
+/* A number is typed, not stepped with the browser's arrows. */
+input[type=number] { -moz-appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input:disabled, textarea:disabled { color: var(--dim); border-color: var(--line); }
+input::placeholder { color: var(--dim); opacity: 1; }
+.hint { display: block; margin: .35rem 0 0; color: var(--dim); font-size: .85rem; overflow-wrap: anywhere; }
+/* A box with a square of ink in it, the way the panel would draw one. */
+label.check { display: flex; align-items: center; gap: .75rem; margin: 1rem 0; color: var(--ink);
+              cursor: pointer; user-select: none; }
+input[type=checkbox] { appearance: none; flex: none; display: grid; place-content: center;
+                       width: 1.4rem; height: 1.4rem; margin: 0; padding: 0; cursor: pointer;
+                       border-color: transparent; }
+input[type=checkbox]:focus-visible { outline-offset: 2px; }
+/* A file is chosen with a button of the page's own; what was chosen is named beside it. */
+label.file { display: flex; align-items: center; gap: .9rem; margin: 0; color: var(--ink); cursor: pointer; }
+label.file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+label.file .button { display: inline-flex; align-items: center; height: 2.75rem; padding: 0 1.1rem;
+                     border: 1px solid var(--ink); white-space: nowrap; transition: transform .08s ease-out, box-shadow .08s ease-out; }
+label.file:hover .button { transform: translate(calc(-1 * var(--lift)), calc(-1 * var(--lift)));
+                           box-shadow: var(--lift) var(--lift) 0 var(--ink); }
+label.file .name { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* A file and what is done with it, on one line: the chooser takes the room, the button stands at its end. */
+.file-row { display: flex; align-items: center; gap: .9rem; }
+.file-row label.file { flex: 1; min-width: 0; }
+.file-row > button { margin: 0; flex: none; }
+.place { position: relative; }
+.place ul { position: absolute; z-index: 1; left: 0; right: 0; top: 100%; margin: -1px 0 0; padding: 0;
+            list-style: none; background: var(--paper); border: 1px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
+.place ul:empty { display: none; }
+.place li { padding: .5rem .7rem; cursor: pointer; }
+.place li:hover, .place li.current { background: var(--ink); color: var(--paper); }
+/* Lines a person adds and takes away: a field and its button a line. */
+.rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; margin-top: .75rem; }
+label + .rows { margin-top: 0; } /* under its label as an input is */
+.rows div { display: flex; gap: .6rem; }
+.rows div > input, .rows div > select, .rows div > textarea { flex: 1; min-width: 0; } /* the field gives way, its button stays whole */
+/* An address is read whole: its field takes the lines it needs, and its button stays at its first. */
+.rows div > textarea { display: block; min-height: 2.75rem; resize: none; overflow: hidden; overflow-wrap: anywhere; }
+.rows div:has(> textarea) { align-items: flex-start; }
+/* A date and time is never cut: without room for both, its button goes under it. */
+.rows div:has(> input[type=datetime-local]) { flex-wrap: wrap; }
+.rows div > input[type=datetime-local] { min-width: 13.5rem; }
+/* The time pane's buttons stand in one column: Automatic over Detect; Automatic on one line. */
+#time-zone .rows div > button { width: 10.5rem; }
+#time_auto { white-space: nowrap; }
+.rows button { margin: 0; min-width: 2.75rem; padding: 0 .9rem; flex: none; }
+.rows button.add { width: 100%; }
+#logging .rows select { min-width: min(11rem, 45%); }
+#logging .rows button { flex: 0 1 auto; min-width: 0; white-space: normal; }
+
+/* ---- buttons: ink, or quiet on paper; one lifts when the pointer is over it ---- */
+button { margin-top: 1.25rem; height: 2.75rem; padding: 0 1.1rem; font: inherit; cursor: pointer;
+         color: var(--paper); background: var(--ink); border: 1px solid var(--ink); border-radius: 0;
+         display: inline-flex; align-items: center; justify-content: center; white-space: nowrap;
+         transition: transform .08s ease-out, box-shadow .08s ease-out; }
+button:hover:not(:disabled) { transform: translate(calc(-1 * var(--lift)), calc(-1 * var(--lift)));
+                              box-shadow: var(--lift) var(--lift) 0 var(--ink); }
+button:active:not(:disabled) { transform: none; box-shadow: none; }
+button.quiet { color: var(--ink); background: var(--paper); }
+button:disabled { opacity: .45; cursor: default; }
+button.busy, button.done { opacity: 1; }
+button.busy::after { content: ""; width: 1.9em; text-align: left; animation: dots 1.2s steps(1) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+button.done::before { content: ""; width: .35em; height: .7em; margin: 0 .6em .2em 0;
+                      border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* Persistent choices share the square indicator of the form's checkboxes. */
+button.toggle { justify-content: flex-start; gap: .75rem; padding-left: 0; padding-right: 0;
+                text-align: left; white-space: normal; color: var(--ink); background: transparent;
+                border-color: transparent; }
+input[type=checkbox]::before,
+button.toggle::before { content: ""; flex: none; width: 22px; height: 22px; margin: 0; padding: 4px;
+                        border: 1px solid var(--ink); box-sizing: border-box; transform: none;
+                        background-clip: content-box; }
+input[type=checkbox]:checked::before,
+button.toggle[aria-pressed=true]::before { background-color: var(--ink); }
+button.toggle:hover:not(:disabled) { transform: none; box-shadow: none; text-decoration: underline;
+                                    text-underline-offset: .2em; }
+/* A picture for a button: no box until the pointer is over it. */
+button.icon { margin: 0; padding: .35rem; height: auto; line-height: 0; color: var(--ink);
+              background: transparent; border-color: transparent; }
+button.icon:hover:not(:disabled) { border-color: var(--ink); background: var(--paper); }
+/* The subpixel origin correction must not clip an outer row of the icon. */
+button.icon > svg { overflow: visible; }
+/* A row of buttons is one line: whatever stands in it, a button or a box to tick. */
+.buttons { display: flex; gap: .9rem; flex-wrap: wrap; align-items: center; margin-top: 1.25rem; }
+.buttons > button, .buttons > label.check { margin: 0; }
+
+/* ---- applications ---- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 1.25rem; }
+.tile { border: 1px solid var(--ink); background: var(--paper); padding: 1.1rem; display: flex;
+        flex-direction: column; position: relative; min-height: 15rem; min-width: 0;
+        transition: transform .08s ease-out, box-shadow .08s ease-out; }
+.tile:hover { transform: translate(calc(-1 * var(--lift)), calc(-1 * var(--lift)));
+              box-shadow: var(--lift) var(--lift) 0 var(--ink); }
+.tile .picture { margin-bottom: 1rem; }
+.tile b { display: block; font-weight: 400; font-size: 1.1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.tile small { color: var(--dim); }
+.tile small.needs { color: var(--ink); margin-bottom: .6rem; }
+.tile .mark { align-self: flex-start; margin-top: .5rem; padding: 0 .45rem; font-size: .8rem;
+              color: var(--paper); background: var(--ink); }
+.tile .spring { flex: 1; min-height: .75rem; }
+.tile button.action { width: 100%; margin: 0; }
+.tile .action + .action { margin-top: .6rem; }
+.tile .tools { position: absolute; top: .6rem; right: .6rem; display: flex; gap: .2rem; }
+.picture { flex: none; }
+.picture.none { border: 1px solid var(--line); }
+/* The catalog: what the sources offer, in columns. */
+.catalog { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+           column-gap: 2.5rem; }
+.catalog > .note { grid-column: 1 / -1; }
+.catalog .offer button { margin: 0; flex: none; }
+#ota-notes { margin: 0 0 1rem; }
+.offer { display: flex; align-items: center; gap: 1rem; padding: .85rem 0; border-bottom: 1px solid var(--line); }
+.offer > div:not(.picture) { flex: 1; min-width: 0; }
+.offer b { display: block; font-weight: 400; }
+.offer small { display: block; color: var(--dim); }
+/* What an application does: a line under its title, in the catalog and in what it is. */
+.offer .about { display: block; margin: .15rem 0 .2rem; font-size: .9rem; }
+#info-description { margin: -.25rem 0 1.1rem; }
+.offer button { margin: 0; }
+
+/* ---- settings: tabs over forms; a tab is never out of sight: without room they take another row ---- */
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--ink); margin-bottom: 1.5rem; }
+.tabs button { margin: 0; flex: none; min-width: 7rem; color: var(--ink); background: transparent;
+               border: 1px solid transparent; border-bottom: none; }
+.tabs button:hover:not(:disabled) { transform: none; box-shadow: none; border-color: var(--ink); }
+.tabs button.current { color: var(--paper); background: var(--ink); }
+.pane { display: none; max-width: 36rem; }
+.pane.current { display: block; }
+.pane > :first-child, .pane > form:first-child > :first-child { margin-top: 0; }
+
+/* ---- the device ---- */
+pre { margin: 0; padding: .9rem 1rem; border: 1px solid var(--ink); max-height: 22rem; overflow: auto;
+      font-family: inherit; font-size: .8rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre:empty::before { content: "Empty."; color: var(--dim); }
+html:lang(ru) pre:empty::before { content: "Пусто."; }
+/* ---- a search over a list (the log, the catalog); the log: a window as tall as the screen allows, a line a row ---- */
+.search { margin-bottom: 1.25rem; }
+.search label { display: block; margin: 0 0 .1rem; font-size: .85rem; letter-spacing: .08em;
+                    text-transform: uppercase; color: var(--dim); }
+.search .rows { margin-top: .5rem; }
+.search input[type=search] { -webkit-appearance: none; appearance: none; }
+.search input[type=search]::-webkit-search-cancel-button { display: none; }
+.log-tools { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.log-tools h3 { flex: 1; margin: 0; padding: 0; border: none; font-size: .85rem; letter-spacing: .08em;
+                text-transform: uppercase; color: var(--dim); }
+.log-tools button { margin: 0; }
+.log-view { height: max(20rem, calc(100vh - 21rem)); overflow: auto; border: 1px solid var(--ink);
+            padding: .5rem 0; font-size: .8rem; line-height: 1.6; }
+.log-view .note { margin: 0; padding: 0 1rem; }
+.log-row { display: grid; grid-template-columns: 4.5rem 1ch 8rem minmax(0, 1fr); gap: .9rem; padding: 0 1rem; }
+.log-row:hover { background: var(--line); }
+.log-row .when { color: var(--dim); }
+.log-row .level, .log-row .tag { color: var(--ink); }
+.log-row .tag { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-row .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-row.i .text, .log-row.d .text, .log-row.v .text { color: var(--dim); }
+/* A warning stands out; an error is ink over the whole line. */
+.log-row.w .level { color: var(--paper); background: var(--ink); text-align: center; }
+.log-row.e { color: var(--paper); background: var(--ink); }
+.log-row.e .when, .log-row.e .level, .log-row.e .tag { color: var(--paper); }
+.log-row.restart { display: block; margin: .4rem 1rem; text-align: center; color: var(--dim);
+                   border-top: 1px dashed var(--dim); border-bottom: 1px dashed var(--dim); }
+
+/* The panel as it stands in its case: the screen in a frame of wood, the buttons under it. */
+.screen { display: grid; gap: 1rem; max-width: 40rem; margin: 0; }
+.bezel { padding: .7rem; background: var(--wood); border: 1px solid var(--ink); }
+.screen img { display: block; width: 100%; aspect-ratio: 4 / 3; image-rendering: pixelated;
+              border: 1px solid var(--wood-edge); background: var(--paper); }
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; }
+.keys button { margin: 0; padding: 0; }
+.keys button.held { background: var(--ink); color: var(--paper); }
+
+/* ---- dialogs: a box above the page ---- */
+dialog { --side: 1.6rem; --foot: 1.5rem;
+         width: min(34rem, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); padding: 1.5rem var(--side) var(--foot);
+         color: var(--ink); background: var(--paper); border: 1px solid var(--ink); border-radius: 0;
+         box-shadow: 8px 8px 0 var(--ink); }
+dialog::backdrop { background: rgba(20, 20, 19, .5); }
+/* A firmware on its way: the page waits under it. */
+.updating { width: min(24rem, calc(100vw - 2rem)); text-align: center; padding: 2.25rem 1.6rem 2rem; }
+.updating::backdrop { background: var(--paper); }
+.updating .mark { width: 2.75rem; height: 2.75rem; margin: 0 auto 1.25rem; display: block; }
+.updating h2 { margin-bottom: .5rem; }
+.updating .timer { font-size: 2.75rem; margin: 0 0 .5rem; font-variant-numeric: tabular-nums; }
+.updating p { margin: 0; }
+.updating .buttons { justify-content: center; }
+.asleep h2 { font-weight: 700; }
+.asleep p { font-size: .9rem; font-weight: 400; }
+.ota { grid-template-columns: max-content minmax(0, 1fr); margin-bottom: .9rem; }
+.ota dd { text-align: left; }
+dialog h2 { font-size: 1.35rem; margin-bottom: 1rem; }
+dialog p { margin: 0 0 .5rem; }
+dialog .notes { margin: .75rem 0 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; font: inherit; font-size: .9rem; }
+/* The buttons stand at the dialog's bottom edge, whatever its height: a form taller than the
+ * screen scrolls above them, under a line (core.js says when it is). */
+dialog .buttons { justify-content: flex-end; position: sticky; bottom: calc(-1 * var(--foot)); background: var(--paper);
+                  margin: 1.5rem calc(-1 * var(--side)) calc(-1 * var(--foot)); padding: 0 var(--side) var(--foot); }
+dialog.tall .buttons { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--ink); }
+.updating .buttons { position: static; margin: 1.25rem 0 0; padding: 0; }
+/* What the firmware is made with: a row a part, as the portal lists them. */
+table.credits { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* The same columns in every table of the page. */
+.credits th:nth-child(1) { width: 30%; }
+.credits th:nth-child(2) { width: 45%; }
+.credits th { text-align: left; font-weight: normal; color: var(--dim); padding: 0 1rem .4rem 0; }
+.credits td { padding: .55rem 1rem .55rem 0; border-top: 1px solid var(--line); vertical-align: top;
+              overflow-wrap: anywhere; }
+.credits td:first-child { white-space: nowrap; }
+/* A phone, and a tablet beside the menu. The tabs do not fit a row: three a row, a box each, so
+ * that none stands a row away from the line it opens. Without room for the longest name in the
+ * first column a part is a block: its name, who wrote it, its license, one under the other. */
+@media (max-width: 60rem) {
+  .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: none; }
+  .tabs button { min-width: 0; padding: 0 .25rem; border: 1px solid var(--ink); white-space: nowrap; }
+  .credits, .credits tbody, .credits tr, .credits td { display: block; }
+  .credits thead { display: none; }
+  .credits tr { padding: .55rem 0; border-top: 1px solid var(--line); }
+  .credits tbody tr:first-child { padding-top: 0; border-top: none; }
+  .credits td { padding: 0; border: none; }
+  .credits td:first-child { white-space: normal; }
+  .credits td:nth-child(2) { color: var(--dim); }
+}
+details { margin-top: 2.25rem; }
+summary { cursor: pointer; padding-bottom: .4rem; border-bottom: 1px solid var(--ink); margin-bottom: .9rem;
+          list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "+ "; }
+details[open] summary::before { content: "- "; }
+
+/* ---- a phone: the menu on top, one column, nothing wider than the screen ----
+ * One rule for every row: what does not fit beside its neighbour goes under it and takes the
+ * line, a button's words wrap before they leave the screen, and what is pressed is a finger wide. */
+@media (max-width: 44rem) {
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  nav { border-right: none; border-bottom: 1px solid var(--ink); padding: 1rem 0 0; flex-direction: row;
+        flex-wrap: wrap; align-items: center; position: static; height: auto; }
+  .brand { margin: 0 1rem .9rem; width: 100%; }
+  /* Every section in sight: the links take as many rows as they need. */
+  nav .links { display: flex; flex-wrap: wrap; width: 100%; padding: 0 .25rem; }
+  nav .links a { white-space: nowrap; padding: .55rem .75rem; }
+  nav p { display: none; }
+  main { padding: 1.5rem 1rem 3rem; }
+  .head { flex-wrap: wrap; gap: .6rem 1rem; }
+  .head h2 { font-size: 1.4rem; }
+  .apps-head h2 { flex-basis: 100%; }
+  button { height: auto; min-height: 2.75rem; padding-top: .3rem; padding-bottom: .3rem; white-space: normal;
+           line-height: 1.3; }
+  button:hover:not(:disabled), label.file:hover .button { transform: none; box-shadow: none; }
+  button.icon { padding: .5rem; min-height: 0; }
+  .head > button:not(.icon), .buttons > button, .log-tools button { flex: 1 1 auto; }
+  label.check { min-height: 2.75rem; margin: .25rem 0; }
+  summary { padding-top: .6rem; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .9rem; }
+  .tile { padding: .85rem; min-height: 13rem; }
+  .tile:hover { transform: none; box-shadow: none; }
+  .tile .tools { top: .35rem; right: .35rem; gap: 0; }
+  /* An offer's button under its words, at the right, when the two do not fit a line. */
+  .offer { flex-wrap: wrap; gap: .6rem 1rem; }
+  .offer > div:not(.picture) { flex-basis: 12rem; }
+  .offer > button, .catalog .offer button { margin-left: auto; }
+  /* A field and the button that belongs to it: the button under the field. */
+  .pane .rows div, .file-row, label.file { flex-direction: column; align-items: stretch; }
+  .pane .rows div > * { flex: none; }
+  #time-zone .rows div > button { width: auto; }
+  .pane form > button, form.pane > button { width: 100%; }
+  label.file { gap: .4rem; }
+  label.file .button { justify-content: center; }
+  /* A value under its name: a name of the device or a fault does not fit beside it. */
+  .facts, #status dl, #network-now { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .facts dd, #status dd, #network-now dd { text-align: left; margin-bottom: .55rem; }
+  /* The window's own name gives its room to the buttons; a line's text under when and who. */
+  .log-tools h3 { display: none; }
+  .log-tools { gap: .5rem; }
+  .log-tools button { padding-left: .7rem; padding-right: .7rem; }
+  .log-row { grid-template-columns: auto 1ch minmax(0, 1fr); gap: .5rem; padding: .2rem 1rem; }
+  .log-row .text { grid-column: 1 / -1; }
+  dialog .buttons > button { padding-left: .5rem; padding-right: .5rem; }
+  dialog { --side: 1.25rem; --foot: 1.25rem; padding: 1.25rem; box-shadow: 4px 4px 0 var(--ink);
+           max-height: calc(100dvh - 2rem); }
+}

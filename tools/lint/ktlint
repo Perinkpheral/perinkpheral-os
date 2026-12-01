@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# ktlint at a pinned version, downloaded once into the user's cache and checked by its hash.
+# Concurrent first runs each download to a file of their own and rename it into place.
+set -eu
+VERSION=1.8.0
+SHA256=a3fd620207d5c40da6ca789b95e7f823c54e854b7fade7f613e91096a3706d75
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/perinkpheral/ktlint-$VERSION"
+if [ ! -f "$CACHE" ]; then
+    mkdir -p "$(dirname "$CACHE")"
+    part=$(mktemp "$CACHE.XXXXXX")
+    trap 'rm -f "$part"' EXIT
+    curl -fsSL -o "$part" "https://github.com/pinterest/ktlint/releases/download/$VERSION/ktlint"
+    actual=$( (sha256sum "$part" 2>/dev/null || shasum -a 256 "$part") | cut -d' ' -f1)
+    if [ "$actual" != "$SHA256" ]; then
+        echo "ktlint $VERSION: hash mismatch" >&2
+        exit 1
+    fi
+    mv -f "$part" "$CACHE"
+    trap - EXIT
+fi
+exec java -jar "$CACHE" --relative "$@"
