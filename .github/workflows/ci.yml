@@ -7,7 +7,8 @@
 # release's with its patch one up, whichever is greater - with both builds and the files of a
 # first flash for each. Its notes are the version's section of CHANGES.md when there is one,
 # else the commits since the last release. The web flasher takes every release from this
-# repository's Pages, made anew after a release. A push elsewhere builds the same, as
+# repository's Pages, made anew after a release. The CLion plugin is then asked to build its
+# simulators from the release. A push elsewhere builds the same, as
 # <version>-<commit>, and releases nothing.
 
 name: CI
@@ -435,3 +436,17 @@ jobs:
     name: The flasher's files
     needs: release
     uses: ./.github/workflows/flasher.yml
+
+  # The CLion plugin carries simulators built from a release: its simulators.yml builds them
+  # from this one and releases the plugin when their sources changed. The token may only
+  # start that repository's workflows.
+  plugin:
+    name: The plugin's simulators
+    needs: [version, release]
+    runs-on: [self-hosted, perinkpheral]
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.PLUGIN_DISPATCH_TOKEN }}
+          TAG: v${{ needs.version.outputs.next }}
+        run: |
+          gh workflow run simulators.yml --repo Perinkpheral/perinkpheral-clion-plugin --ref main -f firmware="$TAG"
