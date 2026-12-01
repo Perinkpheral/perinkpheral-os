@@ -800,6 +800,12 @@ static void test_shared_validation(void)
 
 int main(void)
 {
+    {
+        /* The message states the limit itself, not a number written beside it. */
+        char limit[32];
+        snprintf(limit, sizeof limit, "at most %d,", APP_SETTINGS_MAX);
+        CHECK(strstr(app_manifest_result_text(APP_MANIFEST_BAD_SETTING), limit) != NULL);
+    }
     test_response_formats();
     test_shared_setting_defaults();
     test_id_collisions();
