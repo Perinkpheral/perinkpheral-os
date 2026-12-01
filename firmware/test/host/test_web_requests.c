@@ -657,11 +657,11 @@ static void test_body_limits(void)
         { "/api/wifi", NULL, "{\"ssid\":\"New\"}", 511, "Invalid request." },
         { "/api/time", NULL, "{\"tz\":\"MSK-3\"}", 511, "Invalid request." },
         { "/api/clock", NULL, "{\"unix\":1798761600}", 511, "Invalid request." },
-        { "/api/apps/settings", "app=beta", "{\"label\":\"new\"}", 4608, "Invalid request." },
+        { "/api/apps/settings", "app=beta", "{\"label\":\"new\"}", 6912, "Invalid request." },
         { "/api/sources", NULL, "{\"sources\":[\"https://one.example\"]}", 2048, "Invalid source URL." },
         { "/api/apps/install", "app=gamma&source=0", INSTALL_BODY, 2048, "Invalid request." },
     };
-    char body[4610];
+    char body[6914];
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         for (size_t extra = 0; extra <= 1; extra++) {
             reset_case();

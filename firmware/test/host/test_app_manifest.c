@@ -223,16 +223,23 @@ static void test_settings(void)
     CHECK(parse("{\"name\":\"a\",\"title\":\"T\",\"abi\":3}") == APP_MANIFEST_OK);
     /* twelve: four places, each with the two numbers its name fills */
     {
-        static const char places[] =
-            "{\"name\":\"a\",\"title\":\"T\",\"abi\":3,\"settings\":["
-            "{\"key\":\"city1\",\"type\":\"place\",\"title\":\"First\",\"latitude\":\"lat1\",\"longitude\":\"lon1\"},"
-            "{\"key\":\"lat1\",\"type\":\"number\",\"title\":\"L1\"},{\"key\":\"lon1\",\"type\":\"number\",\"title\":\"O1\"},"
-            "{\"key\":\"city2\",\"type\":\"place\",\"title\":\"Second\",\"latitude\":\"lat2\",\"longitude\":\"lon2\"},"
-            "{\"key\":\"lat2\",\"type\":\"number\",\"title\":\"L2\"},{\"key\":\"lon2\",\"type\":\"number\",\"title\":\"O2\"},"
-            "{\"key\":\"city3\",\"type\":\"place\",\"title\":\"Third\",\"latitude\":\"lat3\",\"longitude\":\"lon3\"},"
-            "{\"key\":\"lat3\",\"type\":\"number\",\"title\":\"L3\"},{\"key\":\"lon3\",\"type\":\"number\",\"title\":\"O3\"},"
-            "{\"key\":\"city4\",\"type\":\"place\",\"title\":\"Fourth\",\"latitude\":\"lat4\",\"longitude\":\"lon4\"},"
-            "{\"key\":\"lat4\",\"type\":\"number\",\"title\":\"L4\"},{\"key\":\"lon4\",\"type\":\"number\",\"title\":\"O4\"}]}";
+        static const char places[] = "{\"name\":\"a\",\"title\":\"T\",\"abi\":3,\"settings\":["
+                                     "{\"key\":\"city1\",\"type\":\"place\",\"title\":\"First\",\"latitude\":"
+                                     "\"lat1\",\"longitude\":\"lon1\"},"
+                                     "{\"key\":\"lat1\",\"type\":\"number\",\"title\":\"L1\"},{\"key\":"
+                                     "\"lon1\",\"type\":\"number\",\"title\":\"O1\"},"
+                                     "{\"key\":\"city2\",\"type\":\"place\",\"title\":\"Second\","
+                                     "\"latitude\":\"lat2\",\"longitude\":\"lon2\"},"
+                                     "{\"key\":\"lat2\",\"type\":\"number\",\"title\":\"L2\"},{\"key\":"
+                                     "\"lon2\",\"type\":\"number\",\"title\":\"O2\"},"
+                                     "{\"key\":\"city3\",\"type\":\"place\",\"title\":\"Third\",\"latitude\":"
+                                     "\"lat3\",\"longitude\":\"lon3\"},"
+                                     "{\"key\":\"lat3\",\"type\":\"number\",\"title\":\"L3\"},{\"key\":"
+                                     "\"lon3\",\"type\":\"number\",\"title\":\"O3\"},"
+                                     "{\"key\":\"city4\",\"type\":\"place\",\"title\":\"Fourth\","
+                                     "\"latitude\":\"lat4\",\"longitude\":\"lon4\"},"
+                                     "{\"key\":\"lat4\",\"type\":\"number\",\"title\":\"L4\"},{\"key\":"
+                                     "\"lon4\",\"type\":\"number\",\"title\":\"O4\"}]}";
         CHECK(parse(places) == APP_MANIFEST_OK);
     }
     /* "required": a boolean, and never beside a default */

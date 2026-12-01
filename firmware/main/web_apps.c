@@ -44,8 +44,9 @@ static const char  FETCH_NO_MEMORY[] = "Not enough memory.";
 
 #define APP_NAME_BUFFER         (APP_NAME_MAX + 1)
 #define BODY_MAX                2048
-/* Eight settings of 255 bytes each in JSON: quotes and backslashes double their size. */
-#define SETTINGS_BODY_MAX       4608
+/* Every setting at 255 bytes in JSON, where quotes and backslashes double the size, with its key
+ * and punctuation. */
+#define SETTINGS_BODY_MAX       (APP_SETTINGS_MAX * 576)
 #define SHA256_BYTES            32
 /* Holds 500 applications of a few hundred bytes each. */
 #define CATALOG_INDEX_MAX_BYTES (512 * 1024)

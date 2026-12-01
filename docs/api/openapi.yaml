@@ -545,7 +545,7 @@ paths:
       tags: [Apps]
       summary: Store application settings
       description: |
-        The body must contain 1..4608 bytes. After any successful write or secret
+        The body must contain 1..6912 bytes. After any successful write or secret
         deletion, the application is notified and its polls are requested again.
         200 JSON ok: Saved.
         400 JSON error: Invalid request. or Invalid value: <key>.

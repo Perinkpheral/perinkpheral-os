@@ -6,7 +6,7 @@ the previous release. Notes appear on GitHub, in the flasher and on the device's
 
 ## 0.2.3
 
-- `MANIFEST_SETTINGS_MAX` is 12: an application may declare up to twelve settings. Four places each ask for three - a name and its two numbers - and eight left room for two.
+- `MANIFEST_SETTINGS_MAX` is 12: an application may declare up to twelve settings. Four places each ask for three - a name and its two numbers - and eight left room for two. A package with more than eight settings needs firmware 0.2.3; the build sets that minimum.
 
 ## 0.2.2
 

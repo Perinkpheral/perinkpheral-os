@@ -112,6 +112,13 @@ val pollManifestTest by tasks.registering(JavaExec::class) {
 }
 tasks.check { dependsOn(pollManifestTest) }
 
+val settingsManifestTest by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("dev.perinkpheral.core.SettingsManifestTest")
+}
+tasks.check { dependsOn(settingsManifestTest) }
+
 // Targeted native regressions; the full host suite runs separately in CI.
 val appsysTest by tasks.registering(JavaExec::class) {
     dependsOn(tasks.testClasses)
