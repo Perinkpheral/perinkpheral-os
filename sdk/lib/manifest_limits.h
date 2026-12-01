@@ -40,7 +40,7 @@
 #define MANIFEST_HOST_MAX  63
 
 /* Settings. */
-#define MANIFEST_SETTINGS_MAX        8
+#define MANIFEST_SETTINGS_MAX        12 /* four places ask for three settings each: a name and its two numbers */
 #define MANIFEST_SETTING_KEY_MAX     15 /* a store key */
 #define MANIFEST_SETTING_TITLE_MAX   31
 #define MANIFEST_SETTING_HELP_MAX    95

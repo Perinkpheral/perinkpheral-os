@@ -4,6 +4,10 @@ Firmware release notes, newest first. Each successful push to `main` publishes a
 CI uses the matching version section for its notes; otherwise it lists commits since
 the previous release. Notes appear on GitHub, in the flasher and on the device's page.
 
+## 0.2.3
+
+- `MANIFEST_SETTINGS_MAX` is 12: an application may declare up to twelve settings. Four places each ask for three - a name and its two numbers - and eight left room for two.
+
 ## 0.2.2
 
 - After saving an application's settings, its requests go out at once and its data appears with the first answer. A configured application no longer shows "Not set up"; without data yet it shows "Loading", after a failure the failure.
