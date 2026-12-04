@@ -3,7 +3,7 @@
  * Copyright (c) 2026 GrakovNe
  *
  * Times the map service drawing the views applications use on this computer, and estimates
- * the ESP32-C6 cost from the drawing work: rANS symbols decoded, pixels answered, land cells
+ * the ESP32-C6 cost of the coastal pass from its drawing work: rANS symbols decoded, pixels answered, land cells
  * interpolated, places projected exactly. `make bench_map`, then `./bench_map [folder]`;
  * with a folder it also writes each view as a PBM picture.
  *
@@ -109,7 +109,7 @@ int main(int argc, char **argv)
 {
     const char *folder = argc > 1 ? argv[1] : NULL;
     printf("%-16s %9s %9s %8s %8s %8s %9s\n", "view", "host ms", "symbols", "pixels", "cells", "exact",
-           "C6 ms");
+           "C6 coast ms");
     for (size_t index = 0; index < sizeof SAMPLES / sizeof SAMPLES[0]; index++) {
         const sample_t *sample = &SAMPLES[index];
         gfx_t           g;

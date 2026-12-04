@@ -532,11 +532,11 @@ static void test_shades(void)
     }
     CHECK(coast > 0 && ink > 0);
 
-    /* At 25 km per pixel Lake Biwa is only a few pixels wide. Its fill stays visible. */
-    map_view_t biwa = aeqd(35.25, 136.10, 25000);
-    biwa.flags = MAP_COASTLINE;
-    map_draw(&screen, &biwa, 16, 0, scratch);
-    CHECK(map_point(&biwa, biwa.lat_e6, biwa.lon_e6, &px, &py));
+    /* The Sea of Galilee fits within two pixels on either axis at 25 km per pixel. */
+    map_view_t galilee = aeqd(32.806, 35.6, 25000);
+    galilee.flags = MAP_COASTLINE;
+    map_draw(&screen, &galilee, 16, 0, scratch);
+    CHECK(map_point(&galilee, galilee.lat_e6, galilee.lon_e6, &px, &py));
     CHECK(!gfx_get(&screen, px, py));
 }
 
