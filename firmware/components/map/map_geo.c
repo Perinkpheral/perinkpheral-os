@@ -222,7 +222,7 @@ bool map_view_is_valid(const map_view_t *view)
         view->y < -MAP_COORDINATE_LIMIT || view->y > MAP_COORDINATE_LIMIT || view->w < 1 ||
         view->w > MAP_WIDTH_MAX || view->h < 1 || view->h > MAP_HEIGHT_MAX || view->land < 0 ||
         view->land > MAP_SHADE_MAX || view->sea < 0 || view->sea > MAP_SHADE_MAX ||
-        (view->flags & ~MAP_COASTLINE) != 0) {
+        (view->flags & ~(MAP_COASTLINE | MAP_RELIEF | MAP_RIVERS | MAP_LAKES)) != 0) {
         return false;
     }
     if (view->projection == MAP_WORLD) {

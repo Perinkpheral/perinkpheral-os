@@ -41,8 +41,12 @@ object MapData {
 
     fun naturalEarth(path: String, digest: String, given: File? = null): File {
         val url = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/$SOURCE_COMMIT/$path"
+        return checkedSource(url, "${File(path).nameWithoutExtension}-${SOURCE_COMMIT.take(12)}.geojson", digest, given)
+    }
+
+    fun checkedSource(url: String, name: String, digest: String, given: File? = null): File {
         val cache = File(System.getProperty("user.home"), ".perinkpheral/sources")
-        val file = given ?: File(cache, "${File(path).nameWithoutExtension}-${SOURCE_COMMIT.take(12)}.geojson")
+        val file = given ?: File(cache, name)
         if (given == null && !file.isFile) {
             cache.mkdirs()
             val partial = File.createTempFile(file.name, ".part", cache)
@@ -57,7 +61,7 @@ object MapData {
             }
         }
         if (!file.isFile || sha256(file.readBytes()) != digest) {
-            throw BuildError("${file.path}: expected $path at $SOURCE_COMMIT (SHA-256 $digest)")
+            throw BuildError("${file.path}: expected $url (SHA-256 $digest)")
         }
         return file
     }

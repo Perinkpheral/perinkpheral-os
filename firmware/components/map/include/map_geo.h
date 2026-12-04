@@ -24,7 +24,10 @@ extern "C" {
 #define MAP_WORLD 0 /* equirectangular: the whole Earth stretched over the rectangle */
 #define MAP_AEQD  1 /* azimuthal equidistant: true distance and direction from the centre */
 
-#define MAP_COASTLINE 1 /* flags: a line of ink on the land side of every coast */
+#define MAP_COASTLINE 1
+#define MAP_RELIEF    2
+#define MAP_RIVERS    4
+#define MAP_LAKES     8
 
 #define MAP_EARTH_RADIUS_M   6371009
 #define MAP_WIDTH_MAX        400

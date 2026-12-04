@@ -103,7 +103,8 @@ void map_draw_water(gfx_t *g, const map_view_t *view, int land, int sea, void *s
     for (unsigned i = 0; i < map_water_path_count; i++) {
         const map_water_path_t *path = &map_water_paths[i];
         bool                    river = path->kind == MAP_RIVER;
-        if ((river && path->rank > rank) || (!world && !in_view(path, bounds))) {
+        if (!(view->flags & (river ? MAP_RIVERS : MAP_LAKES)) || (river && path->rank > rank) ||
+            (!world && !in_view(path, bounds))) {
             continue;
         }
         /* Hide shapes smaller than one world-map pixel. */

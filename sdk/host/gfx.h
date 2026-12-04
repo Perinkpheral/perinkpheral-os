@@ -237,7 +237,7 @@ HOST_IMPORT(gfx_draw_picture,
 /* ---- Maps ----
  *
  * Land and coasts come from Natural Earth's 1:10m land data, kept at one arc-minute (about
- * 1.85 km north to south). Firmware 0.3.0 adds 1:50m lakes and rivers to the same map.
+ * 1.85 km north to south). Firmware 0.3.0 adds selectable 1:50m relief, rivers and lakes.
  * Smaller rivers appear at closer scales. Places are microdegrees: latitude -90000000..90000000,
  * north positive; longitude -180000000..180000000, east positive. Distances are along a
  * sphere of radius 6371009 m.
@@ -253,16 +253,23 @@ HOST_IMPORT(gfx_draw_picture,
  *                   6000 km from the centre: m_per_px * sqrt((w/2)^2 + (h/2)^2) <= 6000000.
  *                   A 400 x 260 map can take 25000; a 400 x 300 one 24000.
  * land and sea are colours as gfx_set_color() takes them, 0..16: dithered greys, or with
- * dithering disabled 1..7 paper and 8..15 ink. Lakes use sea and their islands use land.
- * Rivers are one pixel wide: ink on light land, paper on dark land, regardless of flags.
- * HOST_MAP_COASTLINE adds an ink outline to sea and lake shores. Lakes smaller than a pixel
- * have no ink outline. Other flag bits must be 0. The land data is stored
- * losslessly. Pixel centres are projected to within about 0.12 pixel, using interpolation
+ * dithering disabled 1..7 paper and 8..15 ink. Relief adjusts the land shade before this
+ * threshold is applied. A zero flags field draws land and sea.
+ * Combine the HOST_MAP_* drawing flags with bitwise OR. COASTLINE outlines the sea coast
+ * and visible lake shores; RELIEF shades land; RIVERS draws river lines; LAKES fills lakes
+ * and their islands. Other bits must be zero. New layer flags require firmware 0.3.0.
+ * The land data is stored losslessly. Pixel centres are projected to within about 0.12 pixel, using interpolation
  * on an eight-pixel grid. A centre near a source cell's edge may select a
  * neighbouring cell. An invalid map is refused with HOST_ERR_ARGUMENT. */
 #define HOST_MAP_WORLD 0
 #define HOST_MAP_AEQD 1
 #define HOST_MAP_COASTLINE 1
+#define HOST_MAP_RELIEF 2
+#define HOST_MAP_RIVERS 4
+#define HOST_MAP_LAKES 8
+#define HOST_SINCE_HOST_MAP_RELIEF "0.3.0"
+#define HOST_SINCE_HOST_MAP_RIVERS "0.3.0"
+#define HOST_SINCE_HOST_MAP_LAKES "0.3.0"
 
 typedef struct host_map {
     int32_t x, y, w, h;
@@ -276,7 +283,7 @@ typedef struct host_map_point {
 } host_map_point_t;
 HOST_LAYOUT(host_map_point_t, 12);
 
-/* Draws land, sea, lakes and rivers into the map's rectangle, clipped to the surface.
+/* Draws land, sea and the layers selected by flags into the map's rectangle, clipped to the surface.
  * The current drawing colour is preserved.
  * While it draws it takes 8,128 bytes from the shared 112 KB application area;
  * HOST_ERR_NO_SPACE when that much is not free. Requires app_on_draw(). */

@@ -4,9 +4,10 @@ Date: 2026-12-04
 
 Status: accepted
 
-Every `gfx_draw_map()` call draws the physical basemap, including lakes and rivers.
-Installed applications receive the updated geography with the firmware. The ABI
-signature, view structure, coordinate projection and scratch budget are unchanged.
+Applications select coastline, relief, rivers and lakes independently using the existing
+`host_map_t.flags` field. Its zero value draws land and sea. The signature, 44-byte
+view structure, projection and 8,128-byte scratch budget all retain their ABI 3 layout.
+The new flags require firmware 0.3.0 in the application manifest.
 
 The physical map uses the [existing coastal raster](0004-map-land-data.md)
 and worldwide public-domain Natural Earth 1:50m lakes and rivers. The generator
@@ -21,9 +22,11 @@ lines and island rings restore land. The same 8,128-byte scratch allocation
 serves the coastal and inland-water passes. No application file or network
 request is required for geography.
 
-In the 400 by 260 host benchmark the full map took 4.63 ms for the world,
-8.45 ms for Moscow and 22.81 ms for a regional map centred on 85 N at
-25 km/pixel. These are median CPU times over five runs of 20 frames on an
-Apple M1 Pro with clang 21 and -O2. ESP32-C6 panel timing was not measured.
+The [Natural Earth 1:50m shaded relief raster](https://www.naturalearthdata.com/downloads/50m-raster-data/50m-shaded-relief/)
+is pinned by archive SHA-256. The generator averages four-by-four source pixels and
+quantizes the result to four tones. The 2,700 by 1,350 cells have an eight-arc-minute
+spacing. Flat 32-by-32 tiles share one entry. Other tiles store only nonzero four-pixel packets. The renderer interpolates between sample
+centres and applies the display's dithering setting. The relief pass reuses the projection
+grid and runs only when requested.
 
 [Source datasets at the pinned revision](https://github.com/nvkelso/natural-earth-vector/tree/ace5fed0eaf3c6c03c951e75b439ba8fffbc218e/geojson)

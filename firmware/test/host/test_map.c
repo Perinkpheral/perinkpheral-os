@@ -10,7 +10,6 @@
  */
 #include "map.h"
 #include "map_land.h"
-#include "../../components/map/map_water.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -324,7 +323,13 @@ static void test_validation(void)
     REFUSED(y, -4097);
     REFUSED(land, 17);
     REFUSED(sea, -1);
-    REFUSED(flags, 2);
+    REFUSED(flags, 16);
+    REFUSED(flags, -1);
+    for (int flags = 0; flags < 16; flags++) {
+        good.flags = flags;
+        CHECK(map_view_is_valid(&good));
+    }
+    good.flags = 0;
     REFUSED(projection, 2);
     REFUSED(projection, -1);
     REFUSED(m_per_px, 499);
@@ -382,8 +387,7 @@ static bool land_near(const map_view_t *view, int px, int py, double pixels, boo
     return false;
 }
 
-/* The coastal reference samples every pixel without the renderer's interpolation. The
- * inland layer uses identical geography here and is checked separately against known places. */
+/* The coastal reference samples every pixel without interpolation. */
 static void reference_map(gfx_t *g, const map_view_t *view)
 {
     map_frame_t frame;
@@ -398,7 +402,6 @@ static void reference_map(gfx_t *g, const map_view_t *view)
             gfx_pixel(g, x, y, land);
         }
     }
-    map_draw_water(g, view, 16, 0, scratch);
 }
 
 /* Where interpolation changes the land colour, the exact coast must pass within a tenth
@@ -411,7 +414,7 @@ static void test_render(void)
     for (int index = 0; index < VIEW_COUNT; index++) {
         map_view_t view = views(index);
         fresh(0xA5);
-        map_draw(&screen, &view, 16, 0, scratch);
+        map_draw(&screen, &view, true, scratch);
         reference_map(&reference, &view);
         int differ = 0, land = 0, unexplained = 0;
         for (int py = 0; py < view.h; py++) {
@@ -458,12 +461,12 @@ static void test_render_clipped(void)
 {
     static uint8_t whole[sizeof bits];
     map_view_t     view = aeqd(41.0082, 28.9784, 2632);
-    view.flags = MAP_COASTLINE;
+    view.flags = MAP_COASTLINE | MAP_RELIEF | MAP_RIVERS | MAP_LAKES;
     view.land = 4;
     view.x = 30;
     view.y = 20;
     fresh(0xFF);
-    map_draw(&screen, &view, view.land, view.sea, scratch);
+    map_draw(&screen, &view, true, scratch);
     memcpy(whole, bits, sizeof bits);
     /* the same map through a viewport that cuts it on every side */
     fresh(0xFF);
@@ -473,7 +476,7 @@ static void test_render_clipped(void)
     moved.x -= 100;
     moved.y -= 60;
     part.shade = 9;
-    map_draw(&part, &moved, view.land, view.sea, scratch);
+    map_draw(&part, &moved, true, scratch);
     CHECK(part.shade == 9); /* the colour stays */
     int differ = 0, outside = 0;
     for (int y = 0; y < SCREEN_H; y++) {
@@ -493,7 +496,7 @@ static void test_render_clipped(void)
     /* a map wholly off the surface draws nothing */
     fresh(0xFF);
     view.x = 4000;
-    map_draw(&screen, &view, 16, 0, scratch);
+    map_draw(&screen, &view, true, scratch);
     bool blank = true;
     for (size_t at = 0; at < sizeof bits; at++) {
         blank = blank && bits[at] == 0xFF;
@@ -506,7 +509,8 @@ static void test_shades(void)
     map_view_t view = WORLD;
     view.flags = MAP_COASTLINE;
     fresh(0x00);
-    map_draw(&screen, &view, 4, 0, scratch);
+    view.land = 4;
+    map_draw(&screen, &view, true, scratch);
     int ink = 0, coast = 0;
     for (int py = 1; py < 259; py++) {
         for (int px = 1; px < 399; px++) {
@@ -534,8 +538,8 @@ static void test_shades(void)
 
     /* The Sea of Galilee fits within two pixels on either axis at 25 km per pixel. */
     map_view_t galilee = aeqd(32.806, 35.6, 25000);
-    galilee.flags = MAP_COASTLINE;
-    map_draw(&screen, &galilee, 16, 0, scratch);
+    galilee.flags = MAP_COASTLINE | MAP_LAKES;
+    map_draw(&screen, &galilee, true, scratch);
     CHECK(map_point(&galilee, galilee.lat_e6, galilee.lon_e6, &px, &py));
     CHECK(!gfx_get(&screen, px, py));
 }
@@ -607,26 +611,30 @@ static bool water_pixel(double lat, double lon, int land, int sea, int flags)
     v.flags = flags;
     int32_t x, y;
     CHECK(map_point(&v, v.lat_e6, v.lon_e6, &x, &y));
-    map_draw(&screen, &v, land, sea, scratch);
+    v.land = land;
+    v.sea = sea;
+    map_draw(&screen, &v, true, scratch);
     return gfx_get(&screen, x, y);
 }
 
 static void test_inland_water(void)
 {
     gfx_init(&screen, bits, SCREEN_W, SCREEN_H);
-    CHECK(!water_pixel(60.85, 31.50, 16, 0, 0)); /* Ladoga */
-    CHECK(!water_pixel(61.65, 35.60, 16, 0, 0)); /* Onega */
-    CHECK(!water_pixel(47.5, -87.5, 16, 0, 0));  /* Lake Superior */
-    CHECK(water_pixel(45.75, -82.20, 16, 0, 0)); /* Manitoulin Island */
-    CHECK(water_pixel(59.80, 30.40, 16, 0, 0));  /* Land south of St Petersburg */
+    CHECK(!water_pixel(60.85, 31.50, 16, 0, MAP_LAKES)); /* Ladoga */
+    CHECK(!water_pixel(61.65, 35.60, 16, 0, MAP_LAKES)); /* Onega */
+    CHECK(!water_pixel(47.5, -87.5, 16, 0, MAP_LAKES));  /* Lake Superior */
+    CHECK(water_pixel(45.75, -82.20, 16, 0, MAP_LAKES)); /* Manitoulin Island */
+    CHECK(water_pixel(59.80, 30.40, 16, 0, MAP_LAKES));  /* Land south of St Petersburg */
+    CHECK(water_pixel(60.85, 31.50, 16, 0, MAP_RIVERS)); /* Ladoga without its lake layer */
+    CHECK(!water_pixel(59.84, 30.65, 0, 0, MAP_LAKES));  /* Neva without its river layer */
     /* The Neva keeps its contrast even when land and water have the same shade. */
     for (int outlined = 0; outlined < 2; outlined++) {
-        int flags = outlined ? MAP_COASTLINE : 0;
+        int flags = MAP_RIVERS | (outlined ? MAP_COASTLINE : 0);
         CHECK(water_pixel(59.84, 30.65, 0, 0, flags));
         CHECK(!water_pixel(59.84, 30.65, 16, 16, flags));
     }
-    CHECK(water_pixel(25.23, 82.32, 0, 0, MAP_COASTLINE)); /* Ganges */
-    CHECK(water_pixel(18.58, 31.92, 0, 0, MAP_COASTLINE)); /* Nile */
+    CHECK(water_pixel(25.23, 82.32, 0, 0, MAP_COASTLINE | MAP_RIVERS)); /* Ganges */
+    CHECK(water_pixel(18.58, 31.92, 0, 0, MAP_COASTLINE | MAP_RIVERS)); /* Nile */
 
     /* A subview clips both the lake fill and all river strokes. */
     map_view_t v = aeqd(59.84, 30.65, 1000);
@@ -638,7 +646,10 @@ static void test_inland_water(void)
     gfx_clear(&screen, false);
     gfx_viewport(&screen, &area, 10, 20, 64, 48);
     area.shade = 7;
-    map_draw(&area, &v, 0, 16, scratch);
+    v.land = 0;
+    v.sea = 16;
+    v.flags = MAP_RIVERS | MAP_LAKES;
+    map_draw(&area, &v, true, scratch);
     CHECK(area.shade == 7);
     int marked = 0;
     for (int y = 0; y < SCREEN_H; y++) {
@@ -650,6 +661,28 @@ static void test_inland_water(void)
         }
     }
     CHECK(marked > 0);
+}
+
+/* Relief changes the Alpine interior even at the closest scale. The two-tone display setting
+ * thresholds the computed terrain shade at each pixel before the panel's ordered dither. */
+static void test_relief(void)
+{
+    static uint8_t plain[sizeof bits];
+    map_view_t     view = aeqd(46.1, 8.1, 500);
+    view.land = 4;
+    fresh(0xff);
+    map_draw(&screen, &view, true, scratch);
+    memcpy(plain, bits, sizeof bits);
+    view.flags = MAP_RELIEF;
+    map_draw(&screen, &view, true, scratch);
+    CHECK(memcmp(plain, bits, sizeof bits) != 0);
+
+    map_draw(&screen, &view, false, scratch);
+    int thresholded = ink_in(0, 0, view.w - 1, view.h - 1);
+    CHECK(thresholded > 0 && thresholded < view.w * view.h);
+    view.flags = 0;
+    map_draw(&screen, &view, false, scratch);
+    CHECK(ink_in(0, 0, view.w - 1, view.h - 1) == 0);
 }
 
 int main(void)
@@ -664,6 +697,7 @@ int main(void)
     test_shades();
     test_rings();
     test_inland_water();
+    test_relief();
     for (int row = 0; row < MAP_LAND_HEIGHT; row++) {
         free(all_rows[row]);
     }

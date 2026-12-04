@@ -40,7 +40,7 @@ SOURCES := sim.c \
            $(SDK)/lib/json_pick.c \
            $(UI)/wm.c $(UI)/back_switch.c $(FW)/main/question_press.c $(UI)/notice.c $(UI)/kit.c $(UI)/scrollbar.c $(UI)/list.c \
            $(GFX)/gfx.c $(GFX)/gfx_icons.c $(GFX)/gfx_icon_art.c $(COMP)/words/words.c $(GFX)/font_square.c \
-           $(MAP)/map_geo.c $(MAP)/map_land.c $(MAP)/map_land_data.c $(MAP)/map_draw.c $(MAP)/map_water.c $(MAP)/map_water_data.c \
+           $(MAP)/map_geo.c $(MAP)/map_land.c $(MAP)/map_land_data.c $(MAP)/map_draw.c $(MAP)/map_relief.c $(MAP)/map_water.c $(MAP)/map_water_data.c \
            $(FW)/main/screens.c $(FW)/main/low_battery.c $(COMP)/appconf/appconf.c $(FW)/main/header.c $(FW)/main/scene_menu.c $(COMP)/deadlines/deadline_table.c $(QR)/qrcodegen/qrcodegen.c
 WASM3_SOURCES := $(filter-out $(WASM3)/m3_compile.c,$(wildcard $(WASM3)/*.c)) $(COMP)/wasm3/m3_budget_compile.c
 
@@ -50,7 +50,7 @@ FONT_HEADERS := $(wildcard $(GFX)/fonts/*.h)
 # The page of the tools, which the simulator serves at its address.
 PAGE := $(ROOT)/tools/cli/src/main/resources/dev/perinkpheral/cli/page.html
 
-$(BUILD)/perinkpheral-sim: $(SOURCES) $(WASM3_DEPS) $(FONT_HEADERS) $(BUILD)/host_imports.inc $(BUILD)/page.inc
+$(BUILD)/perinkpheral-sim: $(MAP)/map_relief_data.inc $(wildcard $(MAP)/*.h $(MAP)/include/*.h) $(SOURCES) $(WASM3_DEPS) $(FONT_HEADERS) $(BUILD)/host_imports.inc $(BUILD)/page.inc
 	mkdir -p $(BUILD)/wasm3
 	for source in $(WASM3_SOURCES); do \
 		object=$$(basename $$source .c); \

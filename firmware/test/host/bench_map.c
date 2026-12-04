@@ -20,6 +20,8 @@
 
 long map_tally_symbols, map_tally_pixels, map_tally_cells, map_tally_exact;
 
+#define DETAIL_FLAGS (MAP_COASTLINE | MAP_RELIEF | MAP_RIVERS | MAP_LAKES)
+
 #define SYMBOL_CYCLES 45  /* a symbol and its effect on the row */
 #define PIXEL_CYCLES  120 /* binary search in the row, the kept pixel, read back and shaded */
 #define CELL_CYCLES   60  /* a bilinear land cell */
@@ -45,7 +47,7 @@ static const sample_t SAMPLES[] = {
         .m_per_px = 17544,
         .projection = MAP_AEQD,
         .land = 4,
-        .flags = MAP_COASTLINE },
+        .flags = DETAIL_FLAGS },
       2000000 },
     { "istanbul-300km",
       { .w = 400,
@@ -55,7 +57,7 @@ static const sample_t SAMPLES[] = {
         .m_per_px = 2632,
         .projection = MAP_AEQD,
         .land = 4,
-        .flags = MAP_COASTLINE },
+        .flags = DETAIL_FLAGS },
       300000 },
     { "moscow-1000km",
       { .w = 400,
@@ -65,7 +67,7 @@ static const sample_t SAMPLES[] = {
         .m_per_px = 8772,
         .projection = MAP_AEQD,
         .land = 4,
-        .flags = MAP_COASTLINE },
+        .flags = DETAIL_FLAGS },
       1000000 },
     { "limassol-150km",
       { .w = 400,
@@ -75,7 +77,7 @@ static const sample_t SAMPLES[] = {
         .m_per_px = 1316,
         .projection = MAP_AEQD,
         .land = 4,
-        .flags = MAP_COASTLINE },
+        .flags = DETAIL_FLAGS },
       150000 },
     { "north-pole-25km",
       { .w = 400,
@@ -85,7 +87,7 @@ static const sample_t SAMPLES[] = {
         .m_per_px = 25000,
         .projection = MAP_AEQD,
         .land = 4,
-        .flags = MAP_COASTLINE },
+        .flags = DETAIL_FLAGS },
       0 },
 };
 
@@ -116,13 +118,13 @@ int main(int argc, char **argv)
         gfx_init(&g, bits, 400, 300);
         gfx_clear(&g, false);
         map_tally_symbols = map_tally_pixels = map_tally_cells = map_tally_exact = 0;
-        map_draw(&g, &sample->view, sample->view.land, sample->view.sea, scratch);
+        map_draw(&g, &sample->view, true, scratch);
         long symbols = map_tally_symbols, pixels = map_tally_pixels, cells = map_tally_cells,
              exact = map_tally_exact;
         enum { TURNS = 20 };
         clock_t start = clock();
         for (int turn = 0; turn < TURNS; turn++) {
-            map_draw(&g, &sample->view, sample->view.land, sample->view.sea, scratch);
+            map_draw(&g, &sample->view, true, scratch);
         }
         double host_ms = 1000.0 * (double)(clock() - start) / CLOCKS_PER_SEC / TURNS;
         double cycles = (double)symbols * SYMBOL_CYCLES + (double)pixels * PIXEL_CYCLES +

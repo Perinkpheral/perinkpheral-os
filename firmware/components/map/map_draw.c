@@ -18,6 +18,7 @@
  */
 #include "map.h"
 #include "map_water.h"
+#include "map_relief.h"
 
 #include <string.h>
 
@@ -127,7 +128,7 @@ static void prepare_grid(drawing_t *d, int y1)
 }
 
 /* The land cell of a pixel of the rectangle: its row and column. */
-static void cell_at(const drawing_t *d, int px, int py, int *row, int *column)
+static void cell_position(const drawing_t *d, int px, int py, int32_t *row, int32_t *column)
 {
     int32_t          r, c;
     const scratch_t *s = d->s;
@@ -146,6 +147,14 @@ static void cell_at(const drawing_t *d, int px, int py, int *row, int *column)
             6;
         c = c < 0 ? c + CELLS_ACROSS : c >= CELLS_ACROSS ? c - CELLS_ACROSS : c;
     }
+    *row = r;
+    *column = c;
+}
+
+static void cell_at(const drawing_t *d, int px, int py, int *row, int *column)
+{
+    int32_t r, c;
+    cell_position(d, px, py, &r, &c);
     r >>= FRACTION;
     *row = r < 0 ? 0 : r >= MAP_LAND_HEIGHT ? MAP_LAND_HEIGHT - 1 : r;
     *column = c >> FRACTION;
@@ -331,17 +340,29 @@ static void read_row(drawing_t *d, int py, uint8_t *row)
     }
 }
 
+static int display_shade(int shade, bool dither)
+{
+    return dither ? shade : shade < GFX_SHADE_SOLID / 2 ? 0 : GFX_SHADE_SOLID;
+}
+
 /* Shades and the coastline. Past the visible part a neighbour is taken to be the pixel itself,
  * so a coast is not drawn along the map's edges. */
-static void finish(drawing_t *d, int y0, int y1, int land, int sea)
+static void finish(drawing_t *d, int y0, int y1, bool dither)
 {
-    int      width = d->x1 - d->x0, bytes = (width + 7) / 8;
-    uint8_t *rows = (uint8_t *)d->s->cursors;
-    uint8_t *above = rows, *here = rows + bytes, *below = rows + 2 * bytes;
-    bool     coast = (d->view->flags & MAP_COASTLINE) != 0;
+    int       width = d->x1 - d->x0, bytes = (width + 7) / 8;
+    uint8_t  *rows = (uint8_t *)d->s->cursors;
+    uint8_t  *above = rows, *here = rows + bytes, *below = rows + 2 * bytes;
+    bool      coast = (d->view->flags & MAP_COASTLINE) != 0;
+    bool      relief = (d->view->flags & MAP_RELIEF) != 0;
+    const int land = d->view->land, sea = d->view->sea;
     read_row(d, y0, here);
     memcpy(above, here, (size_t)bytes);
     for (int py = y0; py < y1; py++) {
+        if (relief && d->view->projection != MAP_WORLD && (py == y0 || py % BAND == 0)) {
+            d->band_top = py / BAND * BAND;
+            int end = d->band_top + BAND;
+            prepare_grid(d, end < y1 ? end : y1);
+        }
         if (py + 1 < y1) {
             read_row(d, py + 1, below);
         } else {
@@ -353,9 +374,16 @@ static void finish(drawing_t *d, int y0, int y1, int land, int sea)
             if (is_land) {
                 bool is_coast = coast && (!bit(above, x) || !bit(below, x) || (x > 0 && !bit(here, x - 1)) ||
                                           (x + 1 < width && !bit(here, x + 1)));
-                shade = is_coast ? GFX_SHADE_SOLID : land;
+                shade = land;
+                if (is_coast) {
+                    shade = GFX_SHADE_SOLID;
+                } else if (relief) {
+                    int32_t row, column;
+                    cell_position(d, d->x0 + x, py, &row, &column);
+                    shade = map_relief_shade(row, column, land);
+                }
             }
-            d->g->shade = (uint8_t)shade;
+            d->g->shade = (uint8_t)display_shade(shade, dither);
             gfx_pixel(d->g, d->view->x + d->x0 + x, d->view->y + py, shade > 0);
         }
         uint8_t *spare = above;
@@ -365,7 +393,7 @@ static void finish(drawing_t *d, int y0, int y1, int land, int sea)
     }
 }
 
-void map_draw(gfx_t *g, const map_view_t *view, int land, int sea, void *scratch)
+void map_draw(gfx_t *g, const map_view_t *view, bool dither, void *scratch)
 {
     drawing_t d = { .g = g, .view = view, .s = scratch };
     int       left = g->clip_x0 - g->origin_x - view->x, right = g->clip_x1 - g->origin_x - view->x;
@@ -386,9 +414,11 @@ void map_draw(gfx_t *g, const map_view_t *view, int land, int sea, void *scratch
         int to = d.band_top + BAND < y1 ? d.band_top + BAND : y1;
         draw_band(&d, from, to);
     }
-    finish(&d, y0, y1, land, sea);
+    finish(&d, y0, y1, dither);
     g->shade = colour;
-    map_draw_water(g, view, land, sea, scratch);
+    if (view->flags & (MAP_LAKES | MAP_RIVERS)) {
+        map_draw_water(g, view, display_shade(view->land, dither), display_shade(view->sea, dither), scratch);
+    }
 }
 
 /* ---- rings ---- */

@@ -8,7 +8,8 @@
 #include "map.h"
 
 _Static_assert(HOST_MAP_WORLD == MAP_WORLD && HOST_MAP_AEQD == MAP_AEQD &&
-                   HOST_MAP_COASTLINE == MAP_COASTLINE,
+                   HOST_MAP_COASTLINE == MAP_COASTLINE && HOST_MAP_RELIEF == MAP_RELIEF &&
+                   HOST_MAP_RIVERS == MAP_RIVERS && HOST_MAP_LAKES == MAP_LAKES,
                "the contract names the map's projections and flags by the numbers map_geo.h gives them");
 _Static_assert(sizeof(host_map_t) == sizeof(map_view_t), "host_map_t is map_view_t, field for field");
 
@@ -25,13 +26,6 @@ static bool map_from(IM3Runtime runtime, void *memory, uint32_t offset, map_view
     *view = (map_view_t){ map.x,        map.y,          map.w,    map.h,   map.lat_e6, map.lon_e6,
                           map.m_per_px, map.projection, map.land, map.sea, map.flags };
     return map_view_is_valid(view);
-}
-
-/* A colour as gfx_set_color() takes it: greys become paper or ink without dithering. */
-static int shade_of(const app_t *app, int32_t colour)
-{
-    bool is_grey = colour > HOST_PAPER && colour < HOST_INK;
-    return is_grey && !app->services->dithers() ? (colour >= HOST_INK / 2 ? HOST_INK : HOST_PAPER) : colour;
 }
 
 /* On the device the map's working memory comes from the application area and counts against the
@@ -71,7 +65,7 @@ HOST_FUNCTION(gfx_draw_map)
     if (scratch == NULL) {
         m3ApiReturn(HOST_ERR_NO_SPACE);
     }
-    map_draw(app->surface, &view, shade_of(app, view.land), shade_of(app, view.sea), scratch);
+    map_draw(app->surface, &view, app->services->dithers(), scratch);
     scratch_free(scratch);
     m3ApiReturn(HOST_OK);
 }

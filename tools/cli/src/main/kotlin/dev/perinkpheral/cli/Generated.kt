@@ -67,6 +67,8 @@ object Generated {
             MapData.make(MapData.source(mapSource), map)
             compare(MapData.DATA_H, File(map, "include/" + File(MapData.DATA_H).name))
             compare(MapData.DATA_C, File(map, File(MapData.DATA_C).name))
+            MapReliefData.make(map)
+            compare(MapReliefData.DATA, File(map, File(MapReliefData.DATA).name))
             MapWaterData.make(map)
             compare(MapWaterData.DATA_C, File(map, File(MapWaterData.DATA_C).name))
             FirmwareTools.cities(

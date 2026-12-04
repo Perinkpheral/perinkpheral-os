@@ -45,6 +45,7 @@ void app_on_draw(void)
         .w = gfx_width(), .h = gfx_height(), .land = 4, .sea = HOST_PAPER, .flags = HOST_MAP_COASTLINE
     };
     if (place->radius_m > 0) {
+        map.flags |= HOST_MAP_RELIEF | HOST_MAP_RIVERS | HOST_MAP_LAKES;
         map.projection = HOST_MAP_AEQD;
         map.lat_e6 = place->lat_e6;
         map.lon_e6 = place->lon_e6;

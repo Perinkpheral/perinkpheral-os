@@ -69,8 +69,8 @@ private const val USAGE = """perinkpheral - build, check and run perINKpheral ap
     perinkpheral guide-units list|missing <language>|apply <language>
                                               the guide's pieces: what a translation is made of
     perinkpheral icons                        Perinkpheral OS's icons into gfx_icon_art.c
-    perinkpheral map [--source <geojson>]     the map service's land into firmware/components/map,
-                                              from Natural Earth at a pinned commit (downloaded once)
+    perinkpheral map [--source <geojson>]     land, water and relief into firmware/components/map,
+                                              from checksum-pinned Natural Earth sources (downloaded once)
     perinkpheral video <video> --out frames.bin [--width 200] [--height 150] [--fps 1.5] [--threshold 128]
                                               a video into a 1-bit stream an application plays
     perinkpheral spelling --out <header>      how letters with no glyph are spelled in ASCII
@@ -504,6 +504,7 @@ private fun run(raw: Array<String>): Int {
             val dir = File(root(), "firmware/components/map")
             println(MapData.make(MapData.source(arguments.option("source")?.let(::File)), dir))
             println(MapWaterData.make(dir))
+            println(MapReliefData.make(dir))
         }
 
         "icons" -> println(

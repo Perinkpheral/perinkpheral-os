@@ -1612,11 +1612,11 @@ Metres per pixel of <code>HOST_MAP_AEQD</code>: 500 - 25000. 0 for <code>HOST_MA
 land, sea
 =
 
-Colours 0 - 16, as <code>gfx_set_color()</code> takes them. Lakes use <code>sea</code> and their islands use <code>land</code>. Rivers are one pixel wide, drawn in ink on light land and in paper on dark land, regardless of <code>flags</code>.
-Оттенки от 0 до 16, как у <code>gfx_set_color()</code>. Озёра залиты оттенком <code>sea</code>, острова в них - оттенком <code>land</code>. Реки показаны линией толщиной в один пиксель независимо от <code>flags</code>: чёрной на светлой суше и белой на тёмной.
+Colours 0 - 16, as <code>gfx_set_color()</code> takes them. Relief adjusts the land shade before the display applies its dithering or black-and-white threshold. Visible lakes use <code>sea</code> and their islands use <code>land</code>. River lines are one pixel wide.
+Оттенки от 0 до 16, как у <code>gfx_set_color()</code>. Прошивка учитывает рельеф при расчёте оттенка суши, затем передаёт его на экран с дизерингом или пороговым переводом в чёрно-белый цвет. Видимые озёра залиты оттенком <code>sea</code>, острова в них - оттенком <code>land</code>. Толщина речной линии составляет один пиксель.
 
-<code>HOST_MAP_COASTLINE</code> adds an ink outline to sea and lake shores. Lakes smaller than a pixel have no ink outline.
-Флаг <code>HOST_MAP_COASTLINE</code> добавляет чёрный контур берегам морей и озёр. У озёр меньше пикселя чёрного контура нет.
+Zero draws land and sea. Combine <code>HOST_MAP_COASTLINE</code> (1, shore outlines), <code>HOST_MAP_RELIEF</code> (2, terrain shading), <code>HOST_MAP_RIVERS</code> (4) and <code>HOST_MAP_LAKES</code> (8) with bitwise OR. Unknown bits return <code>HOST_ERR_ARGUMENT</code>.
+Ноль оставляет сушу и море. Побитовым ИЛИ можно объединить <code>HOST_MAP_COASTLINE</code> (1, контуры берегов), <code>HOST_MAP_RELIEF</code> (2, рельеф), <code>HOST_MAP_RIVERS</code> (4, реки) и <code>HOST_MAP_LAKES</code> (8, озёра). Неизвестный бит приводит к ошибке <code>HOST_ERR_ARGUMENT</code>.
 
 <code>HOST_MAP_WORLD</code> shows the whole Earth: 180 W at the left edge, 90 N at the top, degrees evenly spaced. <code>HOST_MAP_AEQD</code> is the azimuthal equidistant projection: distance and direction from the centre are true, and north is up along the centre meridian. Centred on the North Pole, this meridian runs down from the centre; at the South Pole, it runs up. No corner of the map may be more than 6000 km from the centre: <code>m_per_px * sqrt((w/2)^2 + (h/2)^2) &lt;= 6000000</code>. A 400 x 260 map takes up to 25000 m per pixel, a 400 x 300 map up to 24000.
 <code>HOST_MAP_WORLD</code> показывает всю Землю: 180 W у левого края, 90 N вверху, градусы через равные промежутки. <code>HOST_MAP_AEQD</code> — азимутальная равнопромежуточная проекция: расстояние и направление от центра верны, север вверху вдоль центрального меридиана. При центре на Северном полюсе этот меридиан идёт от центра вниз; на Южном полюсе — вверх. Каждый угол карты — не дальше 6000 км от центра: <code>m_per_px * sqrt((w/2)^2 + (h/2)^2) &lt;= 6000000</code>. Для карты 400 x 260 допустимо до 25000 м на пиксель, для карты 400 x 300 — до 24000.
@@ -3151,8 +3151,8 @@ QR-код до 200 байт. Возвращает число модулей на
 gfx_draw_map(map)
 =
 
-Land, sea, lakes and rivers in a <code>host_map_t</code> rectangle: <code>HOST_MAP_WORLD</code> or <code>HOST_MAP_AEQD</code>. No borders or names. Takes 8,128 bytes from the shared 112 KB application area while it draws; <code>HOST_ERR_NO_SPACE</code> without it. See <a href="#screen-maps">Maps</a>
-Суша, моря, озёра и реки в прямоугольнике <code>host_map_t</code>: <code>HOST_MAP_WORLD</code> или <code>HOST_MAP_AEQD</code>. Без границ и названий. На время отрисовки занимает 8128 байт из общей области приложения размером 112 КБ; без них — <code>HOST_ERR_NO_SPACE</code>. См. <a href="#screen-maps">Карты</a>
+Land, sea and the layers selected by <code>flags</code> in a <code>host_map_t</code> rectangle: <code>HOST_MAP_WORLD</code> or <code>HOST_MAP_AEQD</code>. No borders or names. Takes 8,128 bytes from the shared 112 KB application area while it draws; <code>HOST_ERR_NO_SPACE</code> without it. See <a href="#screen-maps">Maps</a>
+Суша, море и слои, выбранные флагами <code>flags</code>, в прямоугольнике <code>host_map_t</code>: <code>HOST_MAP_WORLD</code> или <code>HOST_MAP_AEQD</code>. Без границ и названий. На время отрисовки занимает 8128 байт из общей области приложения размером 112 КБ; без них — <code>HOST_ERR_NO_SPACE</code>. См. <a href="#screen-maps">Карты</a>
 
 gfx_map_point(map, lat_e6, lon_e6, point)
 =
@@ -4681,8 +4681,8 @@ Perinkpheral OS has 52 built-in icons: its own, weather, things of a home, the s
 Put the application's own pictures in <code>pictures/</code>: PNG, PBM or text. A text file holds rows of <code>#</code> (ink) and <code>.</code> (paper) and can contain several named pictures:
 Собственные картинки приложения кладите в <code>pictures/</code>: PNG, PBM или текст. Текстовый файл содержит строки из <code>#</code> (чернила) и <code>.</code> (бумага) и может включать несколько именованных картинок:
 
-Perinkpheral OS draws the land and coasts from Natural Earth's 1:10m land data (public domain), stored at one arc-minute, about 1.85 km north to south. From firmware 0.3.0 the same map includes Natural Earth's 1:50m lakes and rivers. Smaller rivers appear at closer scales. The application draws its own markers and text.
-Perinkpheral OS рисует сушу и берега по данным Natural Earth масштаба 1:10m (общественное достояние). Шаг сетки составляет одну угловую минуту, около 1,85 км с севера на юг. Начиная с прошивки 0.3.0 на этой же карте показаны озёра и реки из набора Natural Earth масштаба 1:50m. Небольшие реки появляются при приближении. Метки и подписи рисует приложение.
+Perinkpheral OS draws the land and coasts from Natural Earth's 1:10m land data (public domain), stored at one arc-minute, about 1.85 km north to south. From firmware 0.3.0 applications can request shaded relief, rivers and lakes independently. Set the manifest firmware minimum to 0.3.0 when using any of these flags. Smaller rivers appear at closer scales. The application draws its own markers and text.
+Perinkpheral OS рисует сушу и берега по данным Natural Earth масштаба 1:10m (общественное достояние). Шаг сетки составляет одну угловую минуту, около 1,85 км с севера на юг. С прошивки 0.3.0 приложение может отдельно включить рельеф, реки и озёра. При использовании этих флагов укажите в манифесте минимальную версию прошивки 0.3.0. Небольшие реки появляются при приближении. Метки и подписи рисует приложение.
 
 The kit is optional: <code>gfx_*</code> calls can draw anything. With the kit, the application looks like the rest of the system, follows future changes of the look without a rebuild and stays smaller, because the drawing code lives in Perinkpheral OS.
 Kit необязателен: вызовы <code>gfx_*</code> рисуют что угодно. С Kit приложение выглядит как остальная система, следует будущим изменениям оформления без пересборки и остаётся меньше, потому что код отрисовки находится в Perinkpheral OS.

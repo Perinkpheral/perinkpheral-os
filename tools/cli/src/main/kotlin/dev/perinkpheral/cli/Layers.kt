@@ -251,7 +251,7 @@ class Layers(firmwareFolder: File) {
             "components/appconf/appconf.c", "components/words/words.c",
             "components/gfx/gfx.c", "components/gfx/gfx_icons.c", "components/gfx/font_square.c",
             "components/map/map_geo.c", "components/map/map_land.c", "components/map/map_draw.c",
-            "components/map/map_water.c",
+            "components/map/map_water.c", "components/map/map_relief.c",
             "components/ui/wm.c", "components/ui/kit.c", "components/ui/list.c", "components/ui/notice.c",
             "components/ui/notice_queue.c", "components/ui/scrollbar.c",
             "components/epd/refresh_policy.c", "components/epd/frame_box.c",

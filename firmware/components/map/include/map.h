@@ -20,9 +20,9 @@ extern "C" {
 #define MAP_SCRATCH_BYTES 8128
 
 /* Draws a valid view into its rectangle on the surface, clipped to the surface: every pixel
- * of it is land or sea in the shades given (0..16, the surface's ordered dither), with a solid
- * coastline when the view's flags ask for one. The surface's colour is left as it was. */
-void map_draw(gfx_t *g, const map_view_t *view, int land, int sea, void *scratch);
+ * of it uses the view's land and sea shades and its selected layers. When dither is false,
+ * shades below 8 become paper and the rest become ink. The surface's colour is left as it was. */
+void map_draw(gfx_t *g, const map_view_t *view, bool dither, void *scratch);
 
 /* The ring of places `radius_m` from a place, in the surface's colour, clipped to the view's
  * rectangle: 256 straight pieces, split where a world map's edges cut it. */
