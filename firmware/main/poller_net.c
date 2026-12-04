@@ -174,7 +174,8 @@ void poller_net_request(const char *app_name, const poller_ask_t *ask)
     request_t *request = calloc(1, sizeof *request);
     if (request == NULL) {
         ESP_LOGW(TAG, "%s/%d: no memory for the request", app_name, ask->number);
-        poller_deliver_failure(app_name, ask->number, false, HOST_FAILED_NO_MEMORY);
+        poller_net_report_failure(app_name, ask->number, HOST_FAILED_NO_MEMORY,
+                                  ask->method == APP_REQUEST_TCP);
         return;
     }
     /* A request is an unscheduled poll with the same URL and headers. */
@@ -184,12 +185,22 @@ void poller_net_request(const char *app_name, const poller_ask_t *ask)
                (size_t)ask->header_count * sizeof request->poll.headers[0]);
     }
     request->poll.header_count = ask->header_count;
+    if (ask->method == APP_REQUEST_TCP) {
+        poller_session_exchange(request, app_name, ask->number, ask->body, ask->body_length, ask->quiet_ms,
+                                ask->listen_ms);
+        free(request);
+        return;
+    }
     poller_session_perform(request, app_name, ask->number, ask->method, ask->body, ask->body_length, true);
     free(request);
 }
 
-void poller_net_report_failure(const char *app_name, int number, int why)
+void poller_net_report_failure(const char *app_name, int number, int why, bool is_exchange)
 {
+    if (is_exchange) {
+        poller_deliver_exchange_failure(app_name, number, why);
+        return;
+    }
     poller_deliver_failure(app_name, number, false, why);
 }
 

@@ -243,12 +243,29 @@ int app_manifest_unset_settings(const char *json, app_manifest_stored_fn stored,
  * to APP_HOSTS_MAX names, each as it stands in a URL ("api.example.com", "192.168.1.10:32400")
  * or "{{key}}" for the server the user named in the setting of the "url" type under that key,
  * whose value `value_of` gives. True when the URL is http or https and its host is one of them.
+ * A TCP address is allowed by a literal entry that names its port, or by a setting whose value
+ * is a TCP address with the same host and port; an http or https setting allows no TCP address,
+ * and a TCP setting no URL.
  * On allocation failure, returns false with errno ENOMEM. The manifest's own polls are the
  * author's and are not held to the list.
  *
  * A server of the user's own is how an application reaches what lives in a home: a poll or
  * a request may begin with "{{key}}" of such a setting ("{{server}}/api/states"), and only begin
  * with it. */
+/* A TCP exchange (raw_tcp_send) travels the request path as a request of this method, its address
+ * in place of the URL and its bytes in place of the body. Never a HOST_HTTP_* value. */
+#define APP_REQUEST_TCP 1000
+/* "tcp://name:port" and nothing more, the port 1..65535. */
+bool app_manifest_is_tcp_address(const char *address);
+/* Anything that starts with the scheme, whole address or not, in any case of letters: what an
+ * HTTP request must never be given, as a URL or as a redirect. */
+bool app_manifest_has_tcp_scheme(const char *address);
+/* An exchange takes a whole TCP address; a poll or an http_send() nothing with the TCP scheme. */
+bool app_manifest_address_fits(const char *address, bool is_exchange);
+/* The name, terminated, and the port of such an address. False when it is none or the name does
+ * not fit. */
+bool app_manifest_tcp_address(const char *address, char *name, size_t name_size, int *port);
+
 #define APP_HOSTS_MAX MANIFEST_HOSTS_MAX
 #define APP_HOST_MAX  MANIFEST_HOST_MAX
 /* False with errno ENOMEM if authorization could not finish due to allocation failure,

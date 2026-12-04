@@ -323,8 +323,48 @@ HOST_FUNCTION(http_send)
         request->url[url_length] = '\0';
         request->body = body;
         request->body_length = body_length;
+        request->quiet_ms = request->listen_ms = 0; /* an exchange's only */
         result = app->services->http_send(app->name, request);
     }
+    free(request);
+    m3ApiReturn(result);
+}
+
+HOST_FUNCTION(raw_tcp_send)
+{
+    m3ApiReturnType(int32_t);
+    m3ApiGetArg(int32_t, tag);
+    m3ApiGetArg(uint32_t, address_offset);
+    m3ApiGetArg(int32_t, address_length);
+    m3ApiGetArg(uint32_t, data_offset);
+    m3ApiGetArg(int32_t, data_length);
+    m3ApiGetArg(int32_t, quiet_ms);
+    m3ApiGetArg(int32_t, listen_ms);
+
+    app_t         *app = APP_OF(runtime);
+    const uint8_t *address = app_memory_at(runtime, _mem, address_offset, address_length);
+    const uint8_t *data = app_memory_at(runtime, _mem, data_offset, data_length);
+    address_length = app_counted_text_length(address, address_length);
+    bool is_valid = address != NULL && data != NULL && address_length >= 1 && address_length <= APP_URL_MAX &&
+                    data_length <= HOST_TCP_DATA_MAX && tag >= HOST_REQUEST_FIRST &&
+                    tag <= HOST_REQUEST_LAST && listen_ms >= HOST_TCP_QUIET_MIN_MS &&
+                    listen_ms <= HOST_TCP_LISTEN_MAX_MS &&
+                    (quiet_ms == 0 || (quiet_ms >= HOST_TCP_QUIET_MIN_MS && quiet_ms <= listen_ms)) &&
+                    is_request_text(address, address_length, false);
+    /* Too large for the stack an application runs on. */
+    app_request_t *request = is_valid ? calloc(1, sizeof *request) : NULL;
+    if (request == NULL) {
+        m3ApiReturn(is_valid ? HOST_ERR_NO_SPACE : HOST_ERR_ARGUMENT);
+    }
+    request->tag = tag;
+    request->method = APP_REQUEST_TCP;
+    memcpy(request->url, address, (size_t)address_length);
+    request->url[address_length] = '\0';
+    request->body = data;
+    request->body_length = data_length;
+    request->quiet_ms = quiet_ms;
+    request->listen_ms = listen_ms;
+    int32_t result = app->services->http_send(app->name, request);
     free(request);
     m3ApiReturn(result);
 }

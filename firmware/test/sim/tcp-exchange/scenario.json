@@ -1,0 +1,24 @@
+{
+  "app": "firmware/test/host/apps/tcp-exchange",
+  "at": 1795262400,
+  "serial": true,
+  "store": {
+    "node": "tcp://192.168.1.61:5000"
+  },
+  "mocks": {
+    "tcp://192.168.1.61:5000": {
+      "request_body": "ping",
+      "content_type": "application/json",
+      "body": "pong"
+    },
+    "tcp://192.168.1.62:6000": {
+      "status": -5,
+      "body": ""
+    }
+  },
+  "steps": [
+    "forward 2",
+    "wait 1",
+    "shot exchanged"
+  ]
+}

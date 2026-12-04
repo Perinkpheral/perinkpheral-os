@@ -75,6 +75,7 @@
 #include "scenes.h"
 #include "screens.h"
 #include "text_template.h"
+#include "poller_tcp.h"
 #include "units.h"
 #include "wm.h"
 #include "words.h"
@@ -439,6 +440,10 @@ typedef struct job {
     char         pick[JSON_PICK_PATHS_MAX][JSON_PICK_PATH_MAX + 1];
     int          pick_count;
     int          item; /* of the list a poll with "each" goes over; -1: none */
+    /* A TCP exchange (raw_tcp_send): `url` is its address, `body` its bytes, `method` GET. */
+    bool is_exchange;
+    bool is_answer_cut; /* no memory for a piece of an exchange's answer */
+    int  quiet_ms, listen_ms;
     /* the answer */
     int                status;       /* HTTP, or a HOST_FAILED_* */
     bool               missing_mock; /* diagnostic delivered on the main thread */
@@ -854,6 +859,77 @@ static void exchange(job_t *job, char *next, size_t next_size)
     json_free(answer);
 }
 
+/* The bytes of a TCP exchange as they come, kept whole for the delivery on the main thread. */
+static bool keep_exchange_piece(void *context, const uint8_t *data, size_t length, int flags)
+{
+    (void)flags;
+    job_t   *job = context;
+    uint8_t *grown = realloc(job->answer, job->answer_length + length + 1);
+    if (grown == NULL) {
+        job->is_answer_cut = true; /* the transport does not ask whether the last piece was kept */
+        return false;
+    }
+    job->answer = grown;
+    if (length > 0) {
+        memcpy(job->answer + job->answer_length, data, length);
+    }
+    job->answer_length += length;
+    return true;
+}
+
+/* A TCP exchange as the device makes it (poller_session.c): a mock under its address answers it;
+ * without mocks it is made by the device's own code on the computer's network. Its pieces carry
+ * status 0, no length and no headers. */
+static void exchange_bytes(job_t *job)
+{
+    const json_t *mock = mock_for(job);
+    if (mock != NULL) {
+        answer_from_mock(job, mock);
+        if (job->status > 0) {
+            job->status = 0;
+        }
+    } else if (s_options.mocks != NULL) {
+        job->missing_mock = true;
+        job->status = HOST_FAILED_NO_ANSWER;
+    } else {
+        char name[APP_SETTING_VALUE_MAX + 1];
+        int  port = 0;
+        if (!app_manifest_tcp_address(job->url, name, sizeof name, &port)) {
+            job->status = HOST_FAILED_NOT_ALLOWED;
+        } else {
+            static uint8_t piece[HOST_DATA_CHUNK_MAX], next[HOST_DATA_CHUNK_MAX]; /* one job at a time */
+            poller_tcp_exchange_t exchange = {
+                .name = name,
+                .port = port,
+                .data = job->body,
+                .data_length = (int)job->body_length,
+                .quiet_ms = job->quiet_ms,
+                .listen_ms = job->listen_ms,
+                .connect_ms = HOST_TCP_CONNECT_MS,
+                .answer_max = HOST_TCP_ANSWER_MAX,
+                .piece = piece,
+                .next = next,
+                .now_ms = monotonic_ms,
+                .deliver = keep_exchange_piece,
+                .context = job,
+            };
+            int result = poller_tcp_exchange(&exchange);
+            job->status = result == POLLER_TCP_UNWANTED || job->is_answer_cut ? HOST_FAILED_NO_MEMORY
+                          : result == POLLER_TCP_DONE                         ? 0
+                                                                              : result;
+        }
+    }
+    if (job->answer_length > HOST_TCP_ANSWER_MAX && job->status == 0) {
+        job->status = HOST_FAILED_TOO_LARGE;
+    }
+    memset(&job->response, 0, sizeof job->response);
+    job->response.status = job->status;
+    job->response.length = -1;
+    answer_headers_reset(&job->response_headers);
+    job->response_headers.raw_only = true;
+    job->response_at_ms = monotonic_ms();
+}
+
 #define REDIRECTS_MAX 3
 
 static bool job_setting(void *context, const char *key, char *value, size_t value_size)
@@ -864,6 +940,7 @@ static bool job_setting(void *context, const char *key, char *value, size_t valu
 }
 
 static void free_job(job_t *job);
+static void exchange_bytes(job_t *job);
 
 /* A request as the device makes it (poller_net.c): a GET that is answered with a redirect is
  * asked again where it says, three times at most; one with a body is not sent twice. A
@@ -874,6 +951,11 @@ static void fetch(job_t *job)
     if (job->status < 0) {
         job->response.status = job->status;
         job->response.length = -1;
+        job->response_headers.raw_only = job->is_exchange;
+        return;
+    }
+    if (job->is_exchange) {
+        exchange_bytes(job);
         return;
     }
     char first[APP_URL_MAX + 1];
@@ -889,7 +971,7 @@ static void fetch(job_t *job)
         if (job->method != HOST_HTTP_GET || !is_redirect || next[0] == '\0' || hop == REDIRECTS_MAX) {
             return;
         }
-        bool is_refused = next[0] == '\x01';
+        bool is_refused = next[0] == '\x01' || app_manifest_has_tcp_scheme(next);
         if (!is_refused && !job->is_poll && !app_manifest_is_same_host(first, next)) {
             is_refused = !app_manifest_allows_url(job->manifest, next, job_setting, job);
         }
@@ -1007,6 +1089,11 @@ static void prepare_job(job_t *job)
         job->status = errno == ENOMEM ? HOST_FAILED_NO_MEMORY : HOST_FAILED_NOT_ALLOWED;
         return;
     }
+    /* A TCP address is no URL of an HTTP request, and the reverse (poller_session.c). */
+    if (!app_manifest_address_fits(job->url, job->is_exchange)) {
+        job->status = HOST_FAILED_NOT_READY;
+        return;
+    }
     for (int i = 0; i < job->header_count; i++) {
         char value[APP_HEADER_VALUE_MAX + 1];
         if (!text_template_fill(job->header_templates[i].value, setting_of,
@@ -1087,8 +1174,8 @@ static void deliver_to_app(job_t *job)
         }
     }
     if (job->missing_mock) {
-        log_line('E', "sim", "no mock matches %s %s; network disabled by --mocks", METHODS[job->method],
-                 job->url);
+        log_line('E', "sim", "no mock matches %s %s; network disabled by --mocks",
+                 job->is_exchange ? "TCP" : METHODS[job->method], job->url);
     }
     if (job->status == HOST_FAILED_NOT_ALLOWED) {
         log_line('W', "sim", "%s: a request to a host its manifest does not list", s_options.app);
@@ -1130,8 +1217,13 @@ static void deliver_to_app(job_t *job)
         deliver(&failed);
         return;
     }
-    log_line('I', "sim", "%s/%s %d%s: HTTP %d, %zu bytes", s_options.app, kind, job->number, item,
-             job->status, job->answer_length);
+    if (job->is_exchange) {
+        log_line('I', "sim", "%s/%s %d: TCP exchange, %zu bytes", s_options.app, kind, job->number,
+                 job->answer_length);
+    } else {
+        log_line('I', "sim", "%s/%s %d%s: HTTP %d, %zu bytes", s_options.app, kind, job->number, item,
+                 job->status, job->answer_length);
+    }
     if (job->method == HOST_HTTP_HEAD) {
         job->answer_length = 0;
     }
@@ -1301,9 +1393,11 @@ static job_t *start_poll(int number, int item, int *items)
 static int     s_failures;
 static int64_t s_recovery_ms;
 
-static void settle_outcome(int status, bool is_interrupted)
+static void settle_outcome(int status, bool is_interrupted, bool is_exchange_told)
 {
-    poll_outcome_t outcome = is_interrupted ? POLL_OUTCOME_RETRY : poll_recovery_outcome(status);
+    poll_outcome_t outcome = is_interrupted     ? POLL_OUTCOME_RETRY
+                             : is_exchange_told ? poll_exchange_outcome(status)
+                                                : poll_recovery_outcome(status);
     if (outcome == POLL_OUTCOME_OK) {
         s_failures = 0;
         s_recovery_ms = 0;
@@ -1574,12 +1668,12 @@ static int32_t services_poll_interval(const char *app_name, int poll, uint32_t e
     return HOST_OK;
 }
 
-static void    settle_outcome(int status, bool is_interrupted);
+static void    settle_outcome(int status, bool is_interrupted, bool is_exchange_told);
 static int32_t services_request(const char *app_name, const app_request_t *request)
 {
     if (s_requests_waiting >= HOST_HTTP_PENDING_MAX) {
         /* As the device: a request there is no room for is a failure for recovery. */
-        settle_outcome(HOST_FAILED_NO_MEMORY, false);
+        settle_outcome(HOST_FAILED_NO_MEMORY, false, false);
         return HOST_ERR_NO_SPACE;
     }
     char url[APP_URL_MAX + 1];
@@ -1588,13 +1682,21 @@ static int32_t services_request(const char *app_name, const app_request_t *reque
         log_line('W', "sim", "%s: a request to a host its manifest does not list", app_name);
         return HOST_ERR_ARGUMENT;
     }
+    /* An exchange goes to a TCP address and an HTTP request to a URL, never the other way. */
+    bool is_exchange = request->method == APP_REQUEST_TCP;
+    if (!app_manifest_address_fits(url, is_exchange)) {
+        return HOST_ERR_ARGUMENT;
+    }
     job_t *job = calloc(1, sizeof *job);
     if (job == NULL) {
         return HOST_ERR_NO_SPACE;
     }
     job->number = request->tag;
     job->item = -1;
-    job->method = request->method;
+    job->method = is_exchange ? HOST_HTTP_GET : request->method;
+    job->is_exchange = is_exchange;
+    job->quiet_ms = request->quiet_ms;
+    job->listen_ms = request->listen_ms;
     snprintf(job->url, sizeof job->url, "%s", url);
     job->header_count = request->header_count;
     memcpy(job->header_templates, request->headers,
@@ -2974,10 +3076,12 @@ int main(int argc, char **argv)
                         app_delivery_t failed = { .kind = APP_DELIVERY_PIECE,
                                                   .request = job->number,
                                                   .http_status = HOST_FAILED_NO_ANSWER,
+                                                  .headers = job->is_exchange ? &job->response_headers : NULL,
                                                   .flags = HOST_DATA_FAILED };
                         deliver(&failed);
                     }
-                    settle_outcome(status, is_interrupted);
+                    /* As the device: an exchange told to its end has status 0 and is an answer. */
+                    settle_outcome(status, is_interrupted, job->is_exchange && s_outcome.is_told);
                 }
                 free_job(job);
             }

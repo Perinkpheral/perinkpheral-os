@@ -367,8 +367,14 @@ bool standin_fill_url(const char *written, char *url, int32_t capacity);
 #define STANDIN_SOME_UNSET     1
 #define STANDIN_REQUIRED_UNSET 2
 int32_t standin_unset_settings(void);
-/* Whether the manifest's "hosts" lets a request of the application's own go to the address. */
+/* Whether the manifest's "hosts" lets a request of the application's own go to the address: a
+ * URL of http_send(), or the "tcp://host:port" of raw_tcp_send(). */
 bool standin_url_allowed(const char *url);
+/* "tcp://host:port" and nothing more. */
+bool standin_is_tcp_address(const char *address);
+bool standin_has_tcp_scheme(const char *address);
+/* The method of a queued TCP exchange: its address is in `url`, its bytes in `body`. */
+#define STANDIN_METHOD_TCP 1000
 /* Whether every value of a queued request's headers can be filled now. */
 bool standin_headers_ready(const standin_request_t *request);
 /* Readiness includes a poll's headers and body, expanded with the same item. */
@@ -425,6 +431,9 @@ uint64_t    standin_screen(uint64_t frame); /* the frame with the header and the
  * a raw fixture. Set it from the dequeued request before background loading. */
 void standin_answer_method(int32_t method);
 void standin_answer_headers(const standin_pair_t *headers, int32_t count);
+/* The next standin_data() delivery is the answer of a TCP exchange: status 0, no headers, and
+ * raw whatever format the manifest names. */
+void standin_answer_exchange(void);
 
 /* An answer in pieces of `piece` bytes through app_data_buffer() and
  * app_on_data(). A negative `status` is a request that failed: one call,

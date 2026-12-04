@@ -87,6 +87,7 @@ static int                      delivered_replies;
 static bool                     refuse_rest;
 static int                      delivered_pieces, last_flags, header_deliveries;
 static bool                     delivered_closing, refuse_headers;
+static int                      tcp_script_result, tcp_script_pieces, tcp_delivered_format;
 
 static int          clients_alive;
 static bool         persistent_connection;
@@ -858,6 +859,8 @@ static void reset(void)
     refuse_rest = false;
     delivered_pieces = last_flags = header_deliveries = 0;
     delivered_closing = refuse_headers = false;
+    tcp_script_result = tcp_script_pieces = 0;
+    tcp_delivered_format = -1;
     mock_success = false;
     manifest_json = NULL;
     retry_header = NULL;
@@ -1046,6 +1049,8 @@ static bool check_delivery(const char *name, const app_delivery_t *answer)
     failed_before_first_with_type = (answer->flags & HOST_DATA_FAILED) &&
                                     answer_format(0, answer->headers, answer->response) == HOST_FORMAT_JSON;
     delivered_only_on_screen = answer->only_on_screen;
+    /* With the manifest's format set to JSON: only a raw-only answer stays raw. */
+    tcp_delivered_format = answer_format(HOST_FORMAT_JSON, answer->headers, answer->response);
     if (!mock_success) {
         return true;
     }
@@ -1639,6 +1644,191 @@ static void connection_tests(void)
     reset();
 }
 
+/* The transport of a TCP exchange is tested with real sockets in test_poller_tcp; here it is a
+ * script, and the session around it is the real one. */
+static struct {
+    int         calls;
+    char        name[64];
+    int         port, data_length, quiet_ms, listen_ms, connect_ms;
+    size_t      answer_max;
+    uint8_t     first_byte;
+    int         result;      /* what the transport returns */
+    int         pieces;      /* whole pieces it delivers before the last */
+    const char *last;        /* the bytes of its last piece */
+    bool        was_refused; /* a piece was not wanted */
+} tcp;
+
+int poller_tcp_exchange(const poller_tcp_exchange_t *exchange)
+{
+    tcp.calls++;
+    strlcpy(tcp.name, exchange->name, sizeof tcp.name);
+    tcp.port = exchange->port;
+    tcp.data_length = exchange->data_length;
+    tcp.first_byte = exchange->data_length > 0 ? exchange->data[0] : 0;
+    tcp.quiet_ms = exchange->quiet_ms;
+    tcp.listen_ms = exchange->listen_ms;
+    tcp.connect_ms = exchange->connect_ms;
+    tcp.answer_max = exchange->answer_max;
+    CHECK(exchange->piece != NULL && exchange->next != NULL && exchange->piece != exchange->next);
+    CHECK(exchange->now_ms != NULL && clients_alive == 0);
+    if (tcp.result != POLLER_TCP_DONE) {
+        return tcp.result;
+    }
+    int flags = HOST_DATA_FIRST;
+    for (int i = 0; i < tcp.pieces; i++) {
+        memset(exchange->piece, 'x', HOST_DATA_CHUNK_MAX);
+        if (!exchange->deliver(exchange->context, exchange->piece, HOST_DATA_CHUNK_MAX, flags)) {
+            tcp.was_refused = true;
+            return POLLER_TCP_UNWANTED;
+        }
+        flags = 0;
+    }
+    size_t length = strlen(tcp.last);
+    memcpy(exchange->piece, tcp.last, length);
+    exchange->deliver(exchange->context, exchange->piece, length, flags | HOST_DATA_LAST);
+    return POLLER_TCP_DONE;
+}
+
+static void exchange(const char *address)
+{
+    static const uint8_t DATA[] = { 0x3C, 0x01, 0x00, 0x14 };
+    poller_ask_t         ask = { .number = HOST_REQUEST_FIRST + 3,
+                                 .method = APP_REQUEST_TCP,
+                                 .url = address,
+                                 .body = DATA,
+                                 .body_length = sizeof DATA,
+                                 .quiet_ms = 300,
+                                 .listen_ms = 2000 };
+    memset(&tcp, 0, sizeof tcp);
+    tcp.last = "pong";
+    tcp.result = tcp_script_result;
+    tcp.pieces = tcp_script_pieces;
+    poller_net_request("probe", &ask);
+}
+
+static void test_tcp_exchange(void)
+{
+    static const char NODE[] = "{\"hosts\":[\"192.168.1.61:5000\",\"example.test\",\"{{node}}\"],"
+                               "\"format\":\"json\","
+                               "\"settings\":[{\"key\":\"node\",\"type\":\"url\",\"title\":\"Node\","
+                               "\"default\":\"tcp://mesh.test:5000\"}]}";
+    /* The address, the bytes and both times reach the transport; the answer is one whole raw
+     * piece with status 0, no length and no document format, whatever the manifest's. */
+    reset();
+    manifest_json = NODE;
+    exchange("tcp://192.168.1.61:5000");
+    CHECK(tcp.calls == 1 && tcp.port == 5000 && tcp.data_length == 4 && tcp.first_byte == 0x3C);
+    CHECK_STR(tcp.name, "192.168.1.61");
+    CHECK(tcp.quiet_ms == 300 && tcp.listen_ms == 2000);
+    CHECK(tcp.connect_ms == HOST_TCP_CONNECT_MS && tcp.answer_max == HOST_TCP_ANSWER_MAX);
+    CHECK(delivered_pieces == 1 && last_flags == (HOST_DATA_FIRST | HOST_DATA_LAST));
+    CHECK(delivered_status == 0 && delivered_length == -1 && delivered_kind == APP_DELIVERY_PIECE);
+    CHECK(tcp_delivered_format == HOST_FORMAT_RAW && !delivered_closing);
+    /* A setting that holds a TCP address authorizes it. */
+    reset();
+    manifest_json = NODE;
+    use_setting_defaults = true;
+    exchange("tcp://mesh.test:5000");
+    CHECK(tcp.calls == 1 && tcp.port == 5000 && delivered_pieces == 1);
+    CHECK_STR(tcp.name, "mesh.test");
+    /* Another port, a host listed without a port, and a destination no longer authorized when the
+     * exchange is made are refused before any connection. */
+    static const char *const REFUSED[] = { "tcp://192.168.1.61:5001", "tcp://example.test:80",
+                                           "tcp://mesh.test:5000" };
+    for (size_t i = 0; i < sizeof REFUSED / sizeof REFUSED[0]; i++) {
+        reset();
+        manifest_json = NODE;
+        exchange(REFUSED[i]);
+        CHECK(tcp.calls == 0 && delivered_pieces == 1 && last_flags == HOST_DATA_FAILED);
+        CHECK(delivered_status == HOST_FAILED_NOT_ALLOWED);
+        /* Never a document, whatever the manifest's format. */
+        CHECK(tcp_delivered_format == HOST_FORMAT_RAW);
+    }
+    /* A URL is no address of an exchange, and a TCP address no URL of a request. */
+    reset();
+    manifest_json = NODE;
+    exchange("http://example.test/");
+    CHECK(tcp.calls == 0 && delivered_status == HOST_FAILED_NOT_READY && last_flags == HOST_DATA_FAILED);
+    CHECK(tcp_delivered_format == HOST_FORMAT_RAW);
+    reset();
+    manifest_json = NODE;
+    poller_ask_t request = { .number = HOST_REQUEST_FIRST,
+                             .method = HOST_HTTP_GET,
+                             .url = "tcp://192.168.1.61:5000" };
+    poller_net_request("probe", &request);
+    CHECK(tcp.calls == 0 && opens == 0 && delivered_status == HOST_FAILED_NOT_READY);
+    /* Nor is a TCP address with a path after it: no list entry allows it, and it is never opened. */
+    reset();
+    manifest_json = NODE;
+    poller_ask_t with_path = { .number = HOST_REQUEST_FIRST,
+                               .method = HOST_HTTP_GET,
+                               .url = "tcp://192.168.1.61:5000/status" };
+    poller_net_request("probe", &with_path);
+    CHECK(tcp.calls == 0 && opens == 0 && delivered_status == HOST_FAILED_NOT_ALLOWED);
+    /* Several pieces: the first is marked first, the last last. */
+    reset();
+    manifest_json = NODE;
+    tcp_script_pieces = 2;
+    exchange("tcp://192.168.1.61:5000");
+    CHECK(delivered_pieces == 3 && last_flags == HOST_DATA_LAST && delivered_status == 0);
+    /* The rest is not wanted: the answer is closed for the instance that was receiving it. */
+    reset();
+    manifest_json = NODE;
+    tcp_script_pieces = 2;
+    refuse_rest = true;
+    exchange("tcp://192.168.1.61:5000");
+    CHECK(tcp.was_refused && delivered_closing && last_flags == HOST_DATA_FAILED);
+    CHECK(delivered_status == HOST_FAILED_NO_ANSWER);
+    /* Failures of the transport are delivered as they are; without a network, no answer is no
+     * network. */
+    static const int FAILURES[] = { HOST_FAILED_NO_ANSWER, HOST_FAILED_TIMEOUT, HOST_FAILED_TOO_LARGE,
+                                    HOST_FAILED_NO_MEMORY };
+    for (size_t i = 0; i < sizeof FAILURES / sizeof FAILURES[0]; i++) {
+        reset();
+        manifest_json = NODE;
+        tcp_script_result = FAILURES[i];
+        exchange("tcp://192.168.1.61:5000");
+        CHECK(tcp.calls == 1 && delivered_pieces == 1 && last_flags == HOST_DATA_FAILED);
+        CHECK(delivered_status == FAILURES[i] && !delivered_closing);
+        CHECK(tcp_delivered_format == HOST_FORMAT_RAW);
+    }
+    reset();
+    manifest_json = NODE;
+    tcp_script_result = HOST_FAILED_NO_ANSWER;
+    online = false;
+    exchange("tcp://192.168.1.61:5000");
+    CHECK(delivered_status == HOST_FAILED_NO_NETWORK);
+    /* A kept HTTP connection gives way to the exchange. */
+    reset();
+    manifest_json = "{\"hosts\":[\"192.168.1.61:5000\",\"example.test\"]}";
+    persistent_connection = true;
+    body_bytes = 17;
+    poller_ask_t kept = { .number = HOST_REQUEST_FIRST,
+                          .method = HOST_HTTP_GET,
+                          .url = "https://example.test/a" };
+    poller_net_request("probe", &kept);
+    CHECK(clients_alive == 1);
+    exchange("tcp://192.168.1.61:5000");
+    CHECK(tcp.calls == 1 && clients_alive == 0);
+    /* An HTTP answer never turns a request into an exchange: a redirect to a TCP address is
+     * refused although the manifest lists that host and port. */
+    reset();
+    manifest_json = "{\"hosts\":[\"192.168.1.61:5000\",\"example.test\"]}";
+    response_status = 302;
+    next_location = "tcp://192.168.1.61:5000";
+    poller_ask_t redirected = { .number = HOST_REQUEST_FIRST,
+                                .method = HOST_HTTP_GET,
+                                .url = "http://example.test/a" };
+    poller_net_request("probe", &redirected);
+    CHECK(opens == 1 && delivered_status == HOST_FAILED_NOT_ALLOWED);
+    /* No memory for the request itself. */
+    reset();
+    manifest_json = NODE;
+    fail_request_allocation = true;
+    exchange("tcp://192.168.1.61:5000");
+    CHECK(tcp.calls == 0 && delivered_status == HOST_FAILED_NO_MEMORY);
+}
+
 int main(void)
 {
     test_certificate_admission();
@@ -1655,6 +1845,7 @@ int main(void)
     test_headers_refuse_slow_body();
     test_unwanted_rest_is_not_read();
     test_successful_poll_delivery();
+    test_tcp_exchange();
     int status;
     reset();
     CHECK(fetch(4096, &status));

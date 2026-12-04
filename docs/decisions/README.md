@@ -52,3 +52,4 @@ and exclude machine-specific paths and secrets. KiB means 1,024 bytes; KB means
 | [0011](0011-page-32k.md) | Application memory sized to need; area 144 to 112 KiB | 2026-11-26 | accepted |
 | [0012](0012-inland-water.md) | Shared physical basemap for applications | 2026-12-04 | accepted |
 | [0013](0013-kept-http-connection.md) | One kept HTTP connection for consecutive GET requests | 2026-12-04 | accepted |
+| [0014](0014-tcp-exchange.md) | One TCP exchange per request for applications | 2026-12-05 | accepted |

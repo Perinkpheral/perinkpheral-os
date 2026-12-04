@@ -29,7 +29,9 @@ Controls:
 - Its store is its own (`a.<name>`; a name has no dot), its files are its own folder, and
   a file's name cannot leave it. It cannot reach another application's secrets.
 - It has no sockets. Polls start at their manifest URLs; requests made with `http_send`
-  are confined to `hosts` at dispatch. GET redirects to the same name with the same port,
+  are confined to `hosts` at dispatch. A TCP exchange made with `raw_tcp_send` is one
+  connection that Perinkpheral OS opens and closes, confined to a `hosts` entry that
+  names its port; it carries any bytes to that host and port, without TLS. GET redirects to the same name with the same port,
   or with both ports in {80, 443}, bypass the allowlist check. These redirects retain
   application headers unless they downgrade from HTTPS to HTTP.
   Other raw-request redirect destinations must be in `hosts`; application headers are dropped there.

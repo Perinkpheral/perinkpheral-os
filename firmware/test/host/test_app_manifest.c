@@ -444,6 +444,77 @@ static bool setting_value(void *context, const char *key, char *value, size_t va
     return true;
 }
 
+static void test_a_tcp_address(void)
+{
+    const char *manifest = "{\"name\":\"a\",\"title\":\"T\",\"abi\":3,"
+                           "\"settings\":[{\"key\":\"server\",\"type\":\"url\",\"title\":\"Node\"}],"
+                           "\"hosts\":[\"{{server}}\",\"192.168.1.61:5000\",\"example.org\"]}";
+    CHECK(parse(manifest) == APP_MANIFEST_OK);
+    /* the scheme alone marks what an HTTP request never takes, whole address or not */
+    CHECK(app_manifest_has_tcp_scheme("tcp://192.168.1.61:5000/status") &&
+          app_manifest_has_tcp_scheme("TCP://a"));
+    CHECK(!app_manifest_has_tcp_scheme("http://tcp/") && !app_manifest_has_tcp_scheme("tcp:/a"));
+    CHECK(app_manifest_address_fits("tcp://192.168.1.61:5000", true));
+    CHECK(!app_manifest_address_fits("tcp://192.168.1.61:5000/status", true));
+    CHECK(!app_manifest_address_fits("tcp://192.168.1.61:5000/status", false));
+    CHECK(!app_manifest_address_fits("https://example.org/", true) &&
+          app_manifest_address_fits("https://example.org/", false));
+    /* an address is a host and a port, and nothing more */
+    CHECK(app_manifest_is_tcp_address("tcp://192.168.1.61:5000"));
+    CHECK(app_manifest_is_tcp_address("tcp://mesh.example.org:1"));
+    CHECK(!app_manifest_is_tcp_address("tcp://192.168.1.61"));
+    CHECK(!app_manifest_is_tcp_address("tcp://192.168.1.61:"));
+    CHECK(!app_manifest_is_tcp_address("tcp://192.168.1.61:0"));
+    CHECK(!app_manifest_is_tcp_address("tcp://192.168.1.61:65536"));
+    CHECK(!app_manifest_is_tcp_address("tcp://192.168.1.61:5000/"));
+    CHECK(!app_manifest_is_tcp_address("tcp://192.168.1.61:5000?x"));
+    CHECK(!app_manifest_is_tcp_address("tcp://me@192.168.1.61:5000"));
+    CHECK(!app_manifest_is_tcp_address("tcp://:5000"));
+    CHECK(!app_manifest_is_tcp_address("tcp://"));
+    CHECK(!app_manifest_is_tcp_address("TCP://192.168.1.61:5000"));
+    CHECK(!app_manifest_is_tcp_address("http://192.168.1.61:5000"));
+    CHECK(!app_manifest_is_tcp_address("192.168.1.61:5000"));
+    char name[16];
+    int  port = 0;
+    CHECK(app_manifest_tcp_address("tcp://192.168.1.61:5000", name, sizeof name, &port));
+    CHECK_STR(name, "192.168.1.61");
+    CHECK(port == 5000);
+    CHECK(!app_manifest_tcp_address("tcp://a-name-too-long.example.org:5000", name, sizeof name, &port));
+    /* the setting of the server takes one */
+    CHECK(app_manifest_accepts_setting(manifest, "server", "tcp://192.168.1.61:5000", NULL));
+    CHECK(!app_manifest_accepts_setting(manifest, "server", "tcp://192.168.1.61", NULL));
+    CHECK(!app_manifest_accepts_setting(manifest, "server", "tcp://192.168.1.61:5000/x", NULL));
+    /* a literal entry authorizes it only with its port named */
+    CHECK(app_manifest_allows_url(manifest, "tcp://192.168.1.61:5000", setting_value, NULL));
+    CHECK(!app_manifest_allows_url(manifest, "tcp://192.168.1.61:5001", setting_value, NULL));
+    CHECK(!app_manifest_allows_url(manifest, "tcp://example.org:80", setting_value, NULL));
+    CHECK(!app_manifest_allows_url(manifest, "tcp://example.org:443", setting_value, NULL));
+    CHECK(app_manifest_allows_url(manifest, "https://example.org/x", setting_value, NULL));
+    /* a setting authorizes its own scheme only */
+    server_setting = "tcp://10.0.0.7:5000";
+    CHECK(app_manifest_allows_url(manifest, "tcp://10.0.0.7:5000", setting_value, NULL));
+    CHECK(!app_manifest_allows_url(manifest, "tcp://10.0.0.7:5001", setting_value, NULL));
+    CHECK(!app_manifest_allows_url(manifest, "tcp://10.0.0.8:5000", setting_value, NULL));
+    CHECK(!app_manifest_allows_url(manifest, "http://10.0.0.7:5000/", setting_value, NULL));
+    server_setting = "http://10.0.0.7:5000";
+    CHECK(!app_manifest_allows_url(manifest, "tcp://10.0.0.7:5000", setting_value, NULL));
+    /* only a url setting does: a TCP value kept by a setting that an update made a link, or that
+     * the manifest no longer declares, authorizes nothing */
+    server_setting = "tcp://10.0.0.7:5000";
+    CHECK(!app_manifest_allows_url("{\"hosts\":[\"{{server}}\"],\"settings\":[{\"key\":\"server\","
+                                   "\"type\":\"link\",\"title\":\"Node\"}]}",
+                                   "tcp://10.0.0.7:5000", setting_value, NULL));
+    CHECK(
+        !app_manifest_allows_url("{\"hosts\":[\"{{server}}\"]}", "tcp://10.0.0.7:5000", setting_value, NULL));
+    /* no name has a space or a control character in it */
+    CHECK(!app_manifest_is_tcp_address("tcp://lab node:5000") &&
+          !app_manifest_is_tcp_address("tcp://a\tb:5000"));
+    server_setting = "http://10.0.0.7:5000";
+    CHECK(app_manifest_allows_url(manifest, "http://10.0.0.7:5000/", setting_value, NULL));
+    server_setting = NULL;
+    CHECK(!app_manifest_allows_url(manifest, "tcp://10.0.0.7:5000", setting_value, NULL));
+}
+
 static void test_a_server_of_the_users_own(void)
 {
     const char *manifest = "{\"name\":\"a\",\"title\":\"T\",\"abi\":3,"
@@ -829,5 +900,6 @@ int main(void)
     test_hosts();
     test_companion();
     test_a_server_of_the_users_own();
+    test_a_tcp_address();
     REPORT();
 }

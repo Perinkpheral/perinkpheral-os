@@ -20,6 +20,12 @@ int64_t poller_session_connection_left_ms(void);
 void    poller_session_perform(request_t *request, const char *app_name, int number, int method,
                                const uint8_t *body, int body_length, bool only_listed_hosts);
 
+/* Makes the TCP exchange of raw_tcp_send(): request->poll.url is its address, already expanded.
+ * The destination is authorized again against the current settings. A kept HTTP connection is
+ * closed first; the exchange's own is never kept. */
+void poller_session_exchange(request_t *request, const char *app_name, int number, const uint8_t *data,
+                             int data_length, int quiet_ms, int listen_ms);
+
 /* Delivery uses the session's watchdog and unwatches before closing a failed answer. */
 int64_t poller_session_now_ms(void);
 void    poller_session_abort_at(int64_t by_ms);

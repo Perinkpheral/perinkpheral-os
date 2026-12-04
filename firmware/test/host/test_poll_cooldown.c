@@ -39,5 +39,8 @@ int main(void)
     CHECK(poll_cooldown_left_ms(cooldowns, 999, 100) == (int64_t)INT_MAX * 1000);
     poll_cooldown_keep_only(cooldowns, NULL, 0);
     CHECK(poll_cooldown_left_ms(cooldowns, 999, 100) == 0);
+    /* An answered exchange has no status: 0 is an answer for it, and silence for a request. */
+    CHECK(poll_exchange_outcome(0) == POLL_OUTCOME_OK && poll_recovery_outcome(0) == POLL_OUTCOME_NONE);
+    CHECK(poll_exchange_outcome(-3) == poll_recovery_outcome(-3));
     REPORT();
 }

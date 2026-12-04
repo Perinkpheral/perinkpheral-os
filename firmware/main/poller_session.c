@@ -6,6 +6,7 @@
 #include "poller_deliver.h"
 #include "app_certificate.h"
 #include "poll_transport.h"
+#include "poller_tcp.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -294,6 +295,7 @@ int64_t poller_session_connection_left_ms(void)
 typedef struct {
     request_t *request;
     bool       only_listed_hosts;
+    bool       is_tcp; /* a TCP exchange: the address must be one, and for HTTP must not */
     int        failure;
 } preparation_t;
 
@@ -312,6 +314,11 @@ static void prepare_in_host_loop(void *argument)
     text_request_result_t result = text_template_prepare_request(&request->poll, manifest, request_value_of,
                                                                  request, request->url, sizeof request->url);
     free(manifest);
+    /* A TCP address is no URL of an HTTP request, and the reverse: a setting that holds one cannot
+     * turn a poll or an http_send() into the other kind. */
+    if (result == TEXT_REQUEST_READY && !app_manifest_address_fits(request->url, preparation->is_tcp)) {
+        result = TEXT_REQUEST_NOT_READY;
+    }
     preparation->failure = result == TEXT_REQUEST_READY         ? 0
                            : result == TEXT_REQUEST_NOT_ALLOWED ? HOST_FAILED_NOT_ALLOWED
                            : result == TEXT_REQUEST_NO_MEMORY   ? HOST_FAILED_NO_MEMORY
@@ -469,6 +476,9 @@ static redirect_t follow_redirect(request_t *request, esp_http_client_handle_t c
     char *next_url = (char *)request->piece;
     if (esp_http_client_get_url(client, next_url, sizeof request->piece) != ESP_OK) {
         return REDIRECT_REFUSED;
+    }
+    if (app_manifest_has_tcp_scheme(next_url)) {
+        return REDIRECT_REFUSED; /* an HTTP answer never turns a request into a TCP exchange */
     }
     if (poll_redirect_needs_authorization(only_listed_hosts, request->url, next_url)) {
         char *manifest = app_store_read_manifest(STORAGE_APPS_ROOT, app_name);
@@ -690,6 +700,85 @@ void poller_session_perform(request_t *request, const char *app_name, int number
     } else {
         cleanup_client(client);
     }
+}
+
+typedef struct {
+    request_t  *request;
+    const char *app_name;
+    int         number;
+} exchange_target_t;
+
+static bool deliver_exchange_piece(void *context, const uint8_t *data, size_t length, int flags)
+{
+    const exchange_target_t *target = context;
+    request_t               *request = target->request;
+    bool is_wanted = poller_deliver_piece(target->app_name, target->number, 0, &request->response,
+                                          &request->headers, data, length, flags);
+    if (flags & HOST_DATA_LAST) {
+        request->answer_complete = true;
+    }
+    return is_wanted;
+}
+
+void poller_session_exchange(request_t *request, const char *app_name, int number, const uint8_t *data,
+                             int data_length, int quiet_ms, int listen_ms)
+{
+    request->app_name = app_name;
+    /* One connection at a time: the kept HTTP client gives up its socket and its memory. */
+    poller_session_close_connection();
+    preparation_t preparation = { .request = request, .only_listed_hosts = true, .is_tcp = true };
+    events_call_blocking(prepare_in_host_loop, &preparation);
+    char name[APP_SETTING_VALUE_MAX + 1];
+    int  port = 0;
+    if (preparation.failure == 0 && !app_manifest_tcp_address(request->url, name, sizeof name, &port)) {
+        preparation.failure = HOST_FAILED_NOT_ALLOWED;
+    }
+    if (preparation.failure != 0) {
+        ESP_LOGI(SESSION_TAG, "%s/%d: cannot be asked yet", app_name, number);
+        poller_deliver_exchange_failure(app_name, number, preparation.failure);
+        return;
+    }
+    /* What the application reads of the answer: no status, no length, no headers, never a
+     * document. */
+    memset(&request->response, 0, sizeof request->response);
+    request->response.length = -1;
+    answer_headers_reset(&request->headers);
+    request->headers.raw_only = true;
+    exchange_target_t     target = { .request = request, .app_name = app_name, .number = number };
+    poller_tcp_exchange_t exchange = {
+        .name = name,
+        .port = port,
+        .data = data,
+        .data_length = data_length,
+        .quiet_ms = quiet_ms,
+        .listen_ms = listen_ms,
+        .connect_ms = HOST_TCP_CONNECT_MS,
+        .answer_max = HOST_TCP_ANSWER_MAX,
+        .piece = request->piece,
+        .next = request->next_piece,
+        .now_ms = poller_session_now_ms,
+        .deliver = deliver_exchange_piece,
+        .context = &target,
+    };
+    int64_t started_ms = poller_session_now_ms();
+    int     result = poller_tcp_exchange(&exchange);
+    int     took_ms = (int)(poller_session_now_ms() - started_ms);
+    if (result == POLLER_TCP_DONE) {
+        ESP_LOGI(SESSION_TAG, "%s/%d: TCP exchange in %d ms", app_name, number, took_ms);
+        return;
+    }
+    if (result == POLLER_TCP_UNWANTED) {
+        ESP_LOGI(SESSION_TAG, "%s/%d: the rest of the answer is not wanted", app_name, number);
+        poller_deliver_close_unwanted(app_name, number, &request->response, &request->headers);
+        return;
+    }
+    int why = result == HOST_FAILED_NO_ANSWER && !wifi_is_online() ? HOST_FAILED_NO_NETWORK : result;
+    request->network_failed = why == HOST_FAILED_NO_NETWORK || why == HOST_FAILED_NO_ANSWER ||
+                              why == HOST_FAILED_TIMEOUT;
+    request->response.status = why;
+    ESP_LOGW(SESSION_TAG, "%s/%d: no TCP answer (%d) in %d ms", app_name, number, why, took_ms);
+    poller_deliver_piece(app_name, number, why, &request->response, &request->headers, NULL, 0,
+                         HOST_DATA_FAILED);
 }
 
 #define FETCH_HEADER_BYTES 4096

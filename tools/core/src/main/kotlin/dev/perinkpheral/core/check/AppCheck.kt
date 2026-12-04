@@ -787,6 +787,9 @@ class AppCheck(private val sdk: Sdk, private val wasiSdk: File, private val say:
             )
         private val LIBRARIES = listOf("-lm")
 
+        /** Whether the module asks the network itself: an HTTP request or a TCP exchange. */
+        private fun sendsRequests(imports: Set<String>): Boolean = "http_send" in imports || "raw_tcp_send" in imports
+
         /** Which applications a capability is checked on. Every application is loaded and unloaded;
          * the rest depends on what its module asks of the host. */
         fun applies(capability: String, imports: Set<String>, exports: Set<String>, manifest: Map<*, *>): Boolean =
@@ -794,7 +797,7 @@ class AppCheck(private val sdk: Sdk, private val wasiSdk: File, private val say:
                 "sessions" -> true
                 "store" -> "kv_set" in imports || "file_write" in imports
                 "timers" -> imports.any { it == "timer_set" || it.startsWith("alarm_set") }
-                "network" -> "http_send" in imports || (manifest["polls"] as? List<*>).orEmpty().isNotEmpty()
+                "network" -> sendsRequests(imports) || (manifest["polls"] as? List<*>).orEmpty().isNotEmpty()
                 "notices" -> "notification_post" in imports
                 "clock" -> imports.any { it.startsWith("time_") }
                 "drawing" -> "app_on_draw" in exports

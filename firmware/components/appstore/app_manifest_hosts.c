@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "json_tree.h"
 #include "host_api.h"
@@ -77,6 +78,57 @@ static bool host_in_url(const char *url, host_t *host)
     return host->name_length > 0;
 }
 
+#define TCP_SCHEME "tcp://"
+
+/* The host of a TCP address, "tcp://name:port" and nothing more: the port is always written, no
+ * scheme implies one. False for any other text. */
+static bool host_in_tcp_address(const char *address, host_t *host)
+{
+    if (!manifest_starts_with(address, TCP_SCHEME)) {
+        return false;
+    }
+    const char *text = address + sizeof TCP_SCHEME - 1;
+    size_t      length = strlen(text);
+    if (length == 0 || strpbrk(text, "/?#@") != NULL) {
+        return false;
+    }
+    for (const char *at = text; *at != '\0'; at++) {
+        if (*at <= ' ' || *at > '~') {
+            return false; /* no name has a space in it */
+        }
+    }
+    *host = host_of(text, length);
+    return host->port != BAD_PORT && host->port != NO_PORT && host->name_length > 0;
+}
+
+bool app_manifest_is_tcp_address(const char *address)
+{
+    host_t host;
+    return host_in_tcp_address(address, &host);
+}
+
+bool app_manifest_has_tcp_scheme(const char *address)
+{
+    return strncasecmp(address, TCP_SCHEME, sizeof TCP_SCHEME - 1) == 0;
+}
+
+bool app_manifest_address_fits(const char *address, bool is_exchange)
+{
+    return is_exchange ? app_manifest_is_tcp_address(address) : !app_manifest_has_tcp_scheme(address);
+}
+
+bool app_manifest_tcp_address(const char *address, char *name, size_t name_size, int *port)
+{
+    host_t host;
+    if (!host_in_tcp_address(address, &host) || host.name_length >= name_size) {
+        return false;
+    }
+    memcpy(name, host.name, host.name_length);
+    name[host.name_length] = '\0';
+    *port = host.port;
+    return true;
+}
+
 /* Host names are case-insensitive. */
 static bool is_same_name(const host_t *host, const host_t *other)
 {
@@ -122,11 +174,15 @@ bool app_manifest_redirect_keeps_headers(const char *first_url, const char *next
            (!from_https || manifest_starts_with(next_url, "https://"));
 }
 
-/* A server and nothing more: "https://ha.example.org", "http://192.168.1.10:32400". No path, no
- * query, no user name or password before the host. */
+/* A server and nothing more: "https://ha.example.org", "http://192.168.1.10:32400", or a TCP
+ * address with its port, "tcp://192.168.1.61:5000". No path, no query, no user name or password
+ * before the host. */
 bool manifest_is_server_value(const char *value)
 {
     host_t host;
+    if (host_in_tcp_address(value, &host)) {
+        return true;
+    }
     return host_in_url(value, &host) && strpbrk(strstr(value, "://") + 3, "/?#") == NULL;
 }
 
@@ -146,11 +202,29 @@ bool manifest_is_link_value(const char *value)
     return true;
 }
 
+/* Whether the manifest declares `key` as a url setting: the only kind that authorizes a TCP
+ * destination. A value kept from before an update changed the setting's type authorizes none. */
+static bool is_url_setting(const json_t *root, const char *key)
+{
+    const json_t *setting;
+    json_for_each(setting, json_get(root, "settings"))
+    {
+        const json_t *name = json_get(setting, "key"), *type = json_get(setting, "type");
+        if (name != NULL && json_is_string(name) && strcmp(name->text, key) == 0) {
+            return type != NULL && json_is_string(type) && strcmp(type->text, "url") == 0;
+        }
+    }
+    return false;
+}
+
 bool app_manifest_allows_url(const char *json, const char *url, app_manifest_value_fn value_of, void *context)
 {
     errno = 0;
     host_t host;
-    if (!host_in_url(url, &host)) {
+    /* A TCP destination is authorized only with its port named: by a literal "name:port", or by
+     * a setting that itself holds a TCP address. A setting authorizes its own scheme only. */
+    bool is_tcp = host_in_tcp_address(url, &host);
+    if (!is_tcp && !host_in_url(url, &host)) {
         return false;
     }
     json_t *root = json_parse(json);
@@ -180,8 +254,10 @@ bool app_manifest_allows_url(const char *json, const char *url, app_manifest_val
             errno = 0;
             bool has_value = value_of(context, key, server, sizeof server);
             allocation_failed |= !has_value && errno == ENOMEM;
-            if (has_value && host_in_url(server, &named) && is_same_name(&named, &host) &&
-                named.port == host.port) {
+            bool is_named = has_value &&
+                            (is_tcp ? is_url_setting(root, key) && host_in_tcp_address(server, &named)
+                                    : host_in_url(server, &named));
+            if (is_named && is_same_name(&named, &host) && named.port == host.port) {
                 allowed = true;
                 break;
             }
@@ -189,7 +265,8 @@ bool app_manifest_allows_url(const char *json, const char *url, app_manifest_val
         }
         /* A name listed without a port is the name at its scheme's own. */
         named = host_of(listed->text, strlen(listed->text));
-        bool is_same_port = named.port == NO_PORT ? is_scheme_port(host.port) : named.port == host.port;
+        bool is_same_port = named.port == NO_PORT ? !is_tcp && is_scheme_port(host.port)
+                                                  : named.port == host.port;
         if (is_same_name(&named, &host) && is_same_port) {
             allowed = true;
             break;

@@ -32,5 +32,7 @@ typedef enum {
 #define POLL_RECOVERY_STEPS 3
 /* `status`: the HTTP status, or the HOST_FAILED_* code delivered in its place. */
 poll_outcome_t poll_recovery_outcome(int status);
+/* The same for a TCP exchange, whose answer has no status: 0 is an answer that came. */
+poll_outcome_t poll_exchange_outcome(int status);
 /* The delay before try number `failures` (from 0), in milliseconds; 0 when the steps are spent. */
 uint32_t poll_recovery_delay_ms(int failures);

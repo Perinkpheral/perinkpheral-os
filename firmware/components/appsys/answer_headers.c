@@ -18,6 +18,9 @@ void answer_headers_type(answer_headers_t *headers, const char *type)
 }
 int answer_format(int policy, const answer_headers_t *headers, const host_answer_info_t *info)
 {
+    if (headers && headers->raw_only) {
+        return HOST_FORMAT_RAW;
+    }
     if (policy || !headers || !headers->type_seen) {
         return response_format(policy, info ? info->content_type : NULL);
     }

@@ -512,7 +512,9 @@ function hostOf(app, address) {
   }
   const whole = key ? address.replace("{{" + key + "}}", value) : address;
   try {
-    return new URL(whole.includes("://") ? whole : "http://" + whole).host;
+    const host = new URL(whole.includes("://") ? whole : "http://" + whole).host;
+    /* A TCP destination is shown as one: it is any service of that port, not a web server. */
+    return /^tcp:\/\//i.test(whole) ? "tcp://" + host : host;
   } catch (error) {
     const setting = app.settings.find(have => have.key === key);
     return setting ? setting.title + " (" + t("not set") + ")" : address;

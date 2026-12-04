@@ -205,13 +205,16 @@ static known_app_t *known_locked(uint32_t app)
  * failure worth repeating brings its automatic polls forward by the next recovery step, a
  * lost connection leaves them to the reconnection. An answer cut short counts as a failure.
  * Never sooner than the power-saving floor or a server's cooldown. Requires the poller lock. */
-static void settle_outcome_locked(uint32_t app, int status, bool is_interrupted)
+static void settle_outcome_locked(uint32_t app, int status, bool is_interrupted, bool is_exchange_told)
 {
     known_app_t *known = known_locked(app);
     if (known == NULL) {
         return;
     }
-    poll_outcome_t outcome = is_interrupted ? POLL_OUTCOME_RETRY : poll_recovery_outcome(status);
+    /* A TCP exchange that was told to its end has status 0: an answer, not silence. */
+    poll_outcome_t outcome = is_interrupted     ? POLL_OUTCOME_RETRY
+                             : is_exchange_told ? poll_exchange_outcome(status)
+                                                : poll_recovery_outcome(status);
     if (outcome == POLL_OUTCOME_OK) {
         known->failures = 0;
         known->recovery_ms = 0;
@@ -363,6 +366,7 @@ void poller_task_rest(void)
 static request_queue_t s_queue;
 _Static_assert(LAUNCHER_INSTALLED_MAX <= REQUEST_QUEUE_APPS, "every application may have requests waiting");
 _Static_assert(NO_APP == REQUEST_QUEUE_NO_APP, "one way to say nobody");
+_Static_assert(HOST_TCP_DATA_MAX <= HOST_HTTP_BODY_MAX, "the bytes of an exchange wait where a body does");
 _Static_assert(POLL_SCHEDULE_MAX >= LAUNCHER_INSTALLED_MAX * APP_POLLS_MAX,
                "every installed poll is scheduled");
 
@@ -380,6 +384,8 @@ static bool run_pending_request(int why_not)
         int          header_count;
         uint8_t      body[HOST_HTTP_BODY_MAX];
         int          body_length;
+        int          quiet_ms;
+        int          listen_ms;
     } taken;
     char app_name[APP_NAME_MAX + 1]; /* a copy: the list may change while the request runs */
     bool is_taken = false, is_installed = false;
@@ -402,6 +408,8 @@ static bool run_pending_request(int why_not)
         at = request_queue_after(at);
         taken.body_length = request->body_length;
         memcpy(taken.body, at, (size_t)request->body_length);
+        taken.quiet_ms = request->quiet_ms;
+        taken.listen_ms = request->listen_ms;
         is_taken = true;
         is_installed = name_of(request->app, app_name) &&
                        request_queue_is_owned_by(request, request->app, app_name);
@@ -418,9 +426,12 @@ static bool run_pending_request(int why_not)
             .header_count = taken.header_count,
             .body = taken.body,
             .body_length = taken.body_length,
+            .quiet_ms = taken.quiet_ms,
+            .listen_ms = taken.listen_ms,
         };
+        bool is_exchange = taken.method == APP_REQUEST_TCP;
         if (why_not != 0) {
-            poller_net_report_failure(app_name, ask.number, why_not);
+            poller_net_report_failure(app_name, ask.number, why_not, is_exchange);
         } else {
             poller_net_request(app_name, &ask);
         }
@@ -428,12 +439,13 @@ static bool run_pending_request(int why_not)
          * always learns what became of its request. */
         int  status = s_outcome.status;
         bool is_interrupted = !s_outcome.is_told && s_outcome.is_lost;
+        bool is_exchange_told = is_exchange && s_outcome.is_told;
         if (is_interrupted) {
             ESP_LOGW(TAG, "%s/%d: the answer was interrupted", app_name, ask.number);
-            poller_net_report_failure(app_name, ask.number, HOST_FAILED_NO_ANSWER);
+            poller_net_report_failure(app_name, ask.number, HOST_FAILED_NO_ANSWER, is_exchange);
         }
         poller_task_lock();
-        settle_outcome_locked((uint32_t)taken.app, status, is_interrupted);
+        settle_outcome_locked((uint32_t)taken.app, status, is_interrupted, is_exchange_told);
         poller_task_unlock();
     }
     return is_taken;
@@ -458,12 +470,25 @@ int32_t poller_request(const char *app_name, const app_request_t *asked)
         ESP_LOGW(TAG, "%s: a request to a host its manifest does not list", app_name);
         return HOST_ERR_ARGUMENT;
     }
+    /* An exchange goes to a TCP address and an HTTP request to a URL, never the other way. */
+    bool is_exchange = asked->method == APP_REQUEST_TCP;
+    if (!app_manifest_address_fits(url, is_exchange)) {
+        return HOST_ERR_ARGUMENT;
+    }
     int32_t result = HOST_ERR_NO_SPACE;
     if (memory_has(MEMORY_FOR_A_PAGE)) {
         poller_task_lock();
-        if (request_queue_add(&s_queue, app, app_name, asked->tag, asked->method, url, asked->headers,
-                              asked->header_count, (const uint8_t *)asked->body, asked->body_length,
-                              uptime_ms()) == REQUEST_QUEUE_ADDED) {
+        request_queue_result_t added = is_exchange
+                                           ? request_queue_add_exchange(&s_queue, app, app_name, asked->tag,
+                                                                        url, (const uint8_t *)asked->body,
+                                                                        asked->body_length, asked->quiet_ms,
+                                                                        asked->listen_ms, uptime_ms())
+                                           : request_queue_add(&s_queue, app, app_name, asked->tag,
+                                                               asked->method, url, asked->headers,
+                                                               asked->header_count,
+                                                               (const uint8_t *)asked->body,
+                                                               asked->body_length, uptime_ms());
+        if (added == REQUEST_QUEUE_ADDED) {
             result = HOST_OK;
         }
         poller_task_unlock();
@@ -472,7 +497,7 @@ int32_t poller_request(const char *app_name, const app_request_t *asked)
         /* A request the device has no room for is a failure like any other: the application's
          * automatic polls are asked again. */
         poller_task_lock();
-        settle_outcome_locked((uint32_t)app, HOST_FAILED_NO_MEMORY, false);
+        settle_outcome_locked((uint32_t)app, HOST_FAILED_NO_MEMORY, false, false);
         poller_task_unlock();
     }
     poller_task_wake();
@@ -488,7 +513,7 @@ static bool fail_request_without_network(void)
     }
     char app_name[APP_NAME_MAX + 1];
     int  number = 0;
-    bool found = false;
+    bool found = false, is_exchange = false;
     poller_task_lock();
     /* A request of a removed application is dropped. */
     while (!found) {
@@ -502,6 +527,7 @@ static bool fail_request_without_network(void)
             break;
         }
         number = request->number;
+        is_exchange = request->method == APP_REQUEST_TCP;
         found = name_of(request->app, app_name) && request_queue_is_owned_by(request, request->app, app_name);
         begin_answer_locked((uint32_t)request->app, false);
         request_queue_drop(&s_queue, slot, false);
@@ -509,9 +535,9 @@ static bool fail_request_without_network(void)
     poller_task_unlock();
     if (found) {
         ESP_LOGW(TAG, "%s/%d: no network", app_name, number);
-        poller_net_report_failure(app_name, number, HOST_FAILED_NO_NETWORK);
+        poller_net_report_failure(app_name, number, HOST_FAILED_NO_NETWORK, is_exchange);
         poller_task_lock();
-        settle_outcome_locked(s_answering_app, HOST_FAILED_NO_NETWORK, false);
+        settle_outcome_locked(s_answering_app, HOST_FAILED_NO_NETWORK, false, false);
         poller_task_unlock();
     }
     return found;
@@ -795,7 +821,7 @@ static bool run_wanted_poll(void)
     }
     if (is_installed && !lacks_settings) {
         settle_outcome_locked((uint32_t)app, s_outcome.status,
-                              !is_refresh && !s_outcome.is_told && s_outcome.is_lost);
+                              !is_refresh && !s_outcome.is_told && s_outcome.is_lost, false);
     }
     poller_task_unlock();
     return true;
