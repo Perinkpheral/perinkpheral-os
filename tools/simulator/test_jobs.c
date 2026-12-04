@@ -648,6 +648,7 @@ static void test_question_and_long_back(void)
     s_question_press = (question_press_t){ 0 };
     s_back_switch = (back_switch_state_t){ 0 };
     wm_init(&s_wm, &home, &question, draw_test_header, NULL);
+    notifications_start(&NOTIFICATIONS);
     show();
     button_event(SCENE_BUTTON_OK, SCENE_PRESS_DOWN);
     assert(question_events == 0);
