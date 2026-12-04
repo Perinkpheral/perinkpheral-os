@@ -13,8 +13,7 @@
 extern "C" {
 #endif
 
-/* The map service's drawing: land and sea of a view into a surface, and rings on it. Land,
- * sea and coastline only - the data has no borders and no names. */
+/* The map service draws the physical basemap and distance rings on a surface. */
 
 /* What map_draw() works in, lent by the caller for the call: a decoder, a 32-row band of the
  * projection's grid and two cursors a column. */

@@ -40,7 +40,7 @@ SOURCES := sim.c \
            $(SDK)/lib/json_pick.c \
            $(UI)/wm.c $(UI)/back_switch.c $(FW)/main/question_press.c $(UI)/notice.c $(UI)/kit.c $(UI)/scrollbar.c $(UI)/list.c \
            $(GFX)/gfx.c $(GFX)/gfx_icons.c $(GFX)/gfx_icon_art.c $(COMP)/words/words.c $(GFX)/font_square.c \
-           $(MAP)/map_geo.c $(MAP)/map_land.c $(MAP)/map_land_data.c $(MAP)/map_draw.c \
+           $(MAP)/map_geo.c $(MAP)/map_land.c $(MAP)/map_land_data.c $(MAP)/map_draw.c $(MAP)/map_water.c $(MAP)/map_water_data.c \
            $(FW)/main/screens.c $(FW)/main/low_battery.c $(COMP)/appconf/appconf.c $(FW)/main/header.c $(FW)/main/scene_menu.c $(COMP)/deadlines/deadline_table.c $(QR)/qrcodegen/qrcodegen.c
 WASM3_SOURCES := $(filter-out $(WASM3)/m3_compile.c,$(wildcard $(WASM3)/*.c)) $(COMP)/wasm3/m3_budget_compile.c
 

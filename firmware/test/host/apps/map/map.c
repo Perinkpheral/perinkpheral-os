@@ -1,19 +1,21 @@
 /* SPDX-License-Identifier: MIT */
-/* The map service as an application sees it: the world and four regional maps, DOWN
- * selects the next; each shows its centre and a ring of the distance it covers. */
+/* DOWN selects the next map. */
+#include <stdbool.h>
 #include "host_api.h"
 
 typedef struct {
     const char *name;
     int32_t     lat_e6, lon_e6, radius_m;
+    bool        plain;
 } place_t;
 
 static const place_t PLACES[] = {
-    { "World", 0, 0, 0 },
-    { "Tokyo 2000 km", 35676200, 139650300, 2000000 },
-    { "Istanbul 300 km", 41008200, 28978400, 300000 },
-    { "Moscow 1000 km", 55755800, 37617300, 1000000 },
-    { "Limassol 150 km", 34707100, 33022600, 150000 },
+    { "World", 0, 0, 0, false },
+    { "Tokyo 2000 km", 35676200, 139650300, 2000000, false },
+    { "Istanbul 300 km", 41008200, 28978400, 300000, false },
+    { "Moscow 1000 km", 55755800, 37617300, 1000000, false },
+    { "Limassol 150 km", 34707100, 33022600, 150000, false },
+    { "Neva and Ladoga", 60000000, 31000000, 160000, true },
 };
 #define PLACE_COUNT ((int32_t)(sizeof PLACES / sizeof PLACES[0]))
 
@@ -50,12 +52,12 @@ void app_on_draw(void)
         map.m_per_px = place->radius_m / (map.h / 2 - 16);
     }
     gfx_draw_map(&map);
-    if (place->radius_m > 0) {
+    if (place->radius_m > 0 && !place->plain) {
         gfx_draw_map_radius(&map, place->lat_e6, place->lon_e6, place->radius_m);
     }
     /* Moscow, a cross on every map that contains it */
     host_map_point_t point;
-    if (gfx_map_point(&map, 55755800, 37617300, &point) == HOST_OK && point.visible) {
+    if (!place->plain && gfx_map_point(&map, 55755800, 37617300, &point) == HOST_OK && point.visible) {
         gfx_draw_rect(point.x - 3, point.y, 7, 1, HOST_RECT_FILLED);
         gfx_draw_rect(point.x, point.y - 3, 1, 7, HOST_RECT_FILLED);
     }

@@ -10,6 +10,7 @@
  */
 #include "map.h"
 #include "map_land.h"
+#include "../../components/map/map_water.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -381,25 +382,41 @@ static bool land_near(const map_view_t *view, int px, int py, double pixels, boo
     return false;
 }
 
-/* The renderer against a pixel-by-pixel lookup through the exact projection. Interpolation
- * moves a pixel's centre by under a tenth of a pixel, so where they differ, land within a tenth
- * of a pixel of the centre must be what was drawn. */
+/* The coastal reference samples every pixel without the renderer's interpolation. The
+ * inland layer uses identical geography here and is checked separately against known places. */
+static void reference_map(gfx_t *g, const map_view_t *view)
+{
+    map_frame_t frame;
+    map_frame(view, &frame);
+    for (int y = 0; y < view->h; y++) {
+        for (int x = 0; x < view->w; x++) {
+            int32_t row, col;
+            map_pixel_cell(view, &frame, x, y, &row, &col);
+            row >>= MAP_CELL_FRACTION_BITS;
+            bool land = land_at_cell(row < MAP_LAND_HEIGHT ? row : MAP_LAND_HEIGHT - 1,
+                                     col >> MAP_CELL_FRACTION_BITS);
+            gfx_pixel(g, x, y, land);
+        }
+    }
+    map_draw_water(g, view, 16, 0, scratch);
+}
+
+/* Where interpolation changes the land colour, the exact coast must pass within a tenth
+ * of a pixel of its centre. */
 static void test_render(void)
 {
+    static uint8_t expected_bits[sizeof bits];
+    gfx_t          reference;
+    gfx_init(&reference, expected_bits, SCREEN_W, SCREEN_H);
     for (int index = 0; index < VIEW_COUNT; index++) {
         map_view_t view = views(index);
         fresh(0xA5);
         map_draw(&screen, &view, 16, 0, scratch);
-        map_frame_t frame;
-        map_frame(&view, &frame);
+        reference_map(&reference, &view);
         int differ = 0, land = 0, unexplained = 0;
         for (int py = 0; py < view.h; py++) {
             for (int px = 0; px < view.w; px++) {
-                int32_t row, col;
-                map_pixel_cell(&view, &frame, px, py, &row, &col);
-                row >>= MAP_CELL_FRACTION_BITS;
-                bool expected = land_at_cell(row < MAP_LAND_HEIGHT ? row : MAP_LAND_HEIGHT - 1,
-                                             col >> MAP_CELL_FRACTION_BITS);
+                bool expected = gfx_get(&reference, px, py);
                 bool drawn = gfx_get(&screen, px, py);
                 land += drawn;
                 if (drawn == expected) {
@@ -411,8 +428,8 @@ static void test_render(void)
                 if (!near && getenv("MAP_DEBUG")) {
                     double rr, cc;
                     reference_cell(&view, px, py, &rr, &cc);
-                    printf("  view %d px %d py %d drawn %d exact row %d col %d ref %.3f %.3f\n", index, px,
-                           py, drawn, row >> MAP_CELL_FRACTION_BITS, col >> MAP_CELL_FRACTION_BITS, rr, cc);
+                    printf("  view %d px %d py %d drawn %d ref row %.3f col %.3f\n", index, px, py, drawn, rr,
+                           cc);
                 }
             }
         }
@@ -514,6 +531,13 @@ static void test_shades(void)
         coast += gfx_get(&screen, x, 130);
     }
     CHECK(coast > 0 && ink > 0);
+
+    /* At 25 km per pixel Lake Biwa is only a few pixels wide. Its fill stays visible. */
+    map_view_t biwa = aeqd(35.25, 136.10, 25000);
+    biwa.flags = MAP_COASTLINE;
+    map_draw(&screen, &biwa, 16, 0, scratch);
+    CHECK(map_point(&biwa, biwa.lat_e6, biwa.lon_e6, &px, &py));
+    CHECK(!gfx_get(&screen, px, py));
 }
 
 static int ink_in(int x0, int y0, int x1, int y1)
@@ -576,6 +600,58 @@ static void test_rings(void)
     CHECK(ink_in(0, 0, 399, 299) == 0);
 }
 
+/* Sample physical features through the same projection used for application markers. */
+static bool water_pixel(double lat, double lon, int land, int sea, int flags)
+{
+    map_view_t v = aeqd(lat, lon, 500);
+    v.flags = flags;
+    int32_t x, y;
+    CHECK(map_point(&v, v.lat_e6, v.lon_e6, &x, &y));
+    map_draw(&screen, &v, land, sea, scratch);
+    return gfx_get(&screen, x, y);
+}
+
+static void test_inland_water(void)
+{
+    gfx_init(&screen, bits, SCREEN_W, SCREEN_H);
+    CHECK(!water_pixel(60.85, 31.50, 16, 0, 0)); /* Ladoga */
+    CHECK(!water_pixel(61.65, 35.60, 16, 0, 0)); /* Onega */
+    CHECK(!water_pixel(47.5, -87.5, 16, 0, 0));  /* Lake Superior */
+    CHECK(water_pixel(45.75, -82.20, 16, 0, 0)); /* Manitoulin Island */
+    CHECK(water_pixel(59.80, 30.40, 16, 0, 0));  /* Land south of St Petersburg */
+    /* The Neva keeps its contrast even when land and water have the same shade. */
+    for (int outlined = 0; outlined < 2; outlined++) {
+        int flags = outlined ? MAP_COASTLINE : 0;
+        CHECK(water_pixel(59.84, 30.65, 0, 0, flags));
+        CHECK(!water_pixel(59.84, 30.65, 16, 16, flags));
+    }
+    CHECK(water_pixel(25.23, 82.32, 0, 0, MAP_COASTLINE)); /* Ganges */
+    CHECK(water_pixel(18.58, 31.92, 0, 0, MAP_COASTLINE)); /* Nile */
+
+    /* A subview clips both the lake fill and all river strokes. */
+    map_view_t v = aeqd(59.84, 30.65, 1000);
+    v.x = -8;
+    v.y = 6;
+    v.w = 48;
+    v.h = 32;
+    gfx_t area;
+    gfx_clear(&screen, false);
+    gfx_viewport(&screen, &area, 10, 20, 64, 48);
+    area.shade = 7;
+    map_draw(&area, &v, 0, 16, scratch);
+    CHECK(area.shade == 7);
+    int marked = 0;
+    for (int y = 0; y < SCREEN_H; y++) {
+        for (int x = 0; x < SCREEN_W; x++) {
+            if (gfx_get(&screen, x, y)) {
+                CHECK(x >= 10 && x < 50 && y >= 26 && y < 58);
+                marked++;
+            }
+        }
+    }
+    CHECK(marked > 0);
+}
+
 int main(void)
 {
     test_every_row();
@@ -587,6 +663,7 @@ int main(void)
     test_render_clipped();
     test_shades();
     test_rings();
+    test_inland_water();
     for (int row = 0; row < MAP_LAND_HEIGHT; row++) {
         free(all_rows[row]);
     }

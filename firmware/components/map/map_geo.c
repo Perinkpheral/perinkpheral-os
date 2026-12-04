@@ -303,26 +303,38 @@ static void to_world(const map_view_t *view, int32_t lat, int32_t lon, int32_t *
     *y256 = (int32_t)(((uint64_t)((int64_t)QUARTER_TURN - lat) * (uint64_t)(view->h * 512)) >> 32);
 }
 
-bool map_point(const map_view_t *view, int32_t lat_e6, int32_t lon_e6, int32_t *x, int32_t *y)
+bool map_project_place(const map_view_t *view, const map_frame_t *frame, int32_t lat_e6, int32_t lon_e6,
+                       int32_t *x, int32_t *y)
 {
-    int32_t px, py;
     if (view->projection == MAP_WORLD) {
         /* exact, and the edges clamp: 180 E is the last column, 90 S the last row */
-        px = (int32_t)(((int64_t)lon_e6 + 180000000) * view->w / 360000000);
-        py = (int32_t)(((int64_t)90000000 - lat_e6) * view->h / 180000000);
-        px = px < view->w ? px : view->w - 1;
-        py = py < view->h ? py : view->h - 1;
+        *x = (int32_t)(((int64_t)lon_e6 + 180000000) * view->w / 360000000);
+        *y = (int32_t)(((int64_t)90000000 - lat_e6) * view->h / 180000000);
+        *x = *x < view->w ? *x : view->w - 1;
+        *y = *y < view->h ? *y : view->h - 1;
     } else {
-        map_frame_t frame;
-        int32_t     p[3], x256, y256;
-        map_frame(view, &frame);
+        int32_t p[3], x256, y256;
         unit_vector(lat_e6, lon_e6, p);
-        if (!project(view, &frame, p, &x256, &y256)) {
+        if (!project(view, frame, p, &x256, &y256)) {
             *x = *y = 0;
             return false;
         }
-        px = x256 >> 8;
-        py = y256 >> 8;
+        *x = x256 >> 8;
+        *y = y256 >> 8;
+    }
+    return true;
+}
+
+bool map_point(const map_view_t *view, int32_t lat_e6, int32_t lon_e6, int32_t *x, int32_t *y)
+{
+    map_frame_t frame = { 0 };
+    if (view->projection != MAP_WORLD) {
+        map_frame(view, &frame);
+    }
+    int32_t px, py;
+    if (!map_project_place(view, &frame, lat_e6, lon_e6, &px, &py)) {
+        *x = *y = 0;
+        return false;
     }
     if (px < 0 || py < 0 || px >= view->w || py >= view->h) {
         *x = *y = 0;

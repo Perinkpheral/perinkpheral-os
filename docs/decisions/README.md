@@ -50,3 +50,4 @@ and exclude machine-specific paths and secrets. KiB means 1,024 bytes; KB means
 | [0009](0009-screen-manager.md) | A screen manager integrated with the scene stack | 2026-11-24 | deferred |
 | [0010](0010-plex-controller.md) | A Plex player controller | 2026-11-24 | accepted |
 | [0011](0011-page-32k.md) | Application memory sized to need; area 144 to 112 KiB | 2026-11-26 | accepted |
+| [0012](0012-inland-water.md) | Shared physical basemap for applications | 2026-12-04 | accepted |

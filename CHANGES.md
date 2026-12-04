@@ -4,6 +4,10 @@ Firmware release notes, newest first. Each successful push to `main` publishes a
 CI uses the matching version section for its notes; otherwise it lists commits since
 the previous release. Notes appear on GitHub, in the flasher and on the device's page.
 
+## 0.3.0
+
+- Maps now show lakes and rivers. Existing applications get the new geography when the firmware is updated.
+
 ## 0.2.3
 
 - `MANIFEST_SETTINGS_MAX` is 12: an application may declare up to twelve settings. Four places each ask for three - a name and its two numbers - and eight left room for two. A package with more than eight settings needs firmware 0.2.3; the build sets that minimum.

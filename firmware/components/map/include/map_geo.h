@@ -61,6 +61,10 @@ typedef struct {
 
 void map_frame(const map_view_t *view, map_frame_t *frame);
 
+/* Projects to local pixels even outside the rectangle, so lines can be clipped to it. */
+bool map_project_place(const map_view_t *view, const map_frame_t *frame, int32_t lat_e6, int32_t lon_e6,
+                       int32_t *x, int32_t *y);
+
 /* The source cell a pixel's centre falls in, in 1/512 of a cell: rows from 90 N, columns from
  * 180 W (MAP_LAND_WIDTH x MAP_LAND_HEIGHT cells of one arc-minute). The column is in
  * [0, 21600 * 512); the row in [0, 10800 * 512]. */

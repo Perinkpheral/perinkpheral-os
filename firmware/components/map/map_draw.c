@@ -17,6 +17,7 @@
  * they turn is found at those rows alone.
  */
 #include "map.h"
+#include "map_water.h"
 
 #include <string.h>
 
@@ -387,6 +388,7 @@ void map_draw(gfx_t *g, const map_view_t *view, int land, int sea, void *scratch
     }
     finish(&d, y0, y1, land, sea);
     g->shade = colour;
+    map_draw_water(g, view, land, sea, scratch);
 }
 
 /* ---- rings ---- */

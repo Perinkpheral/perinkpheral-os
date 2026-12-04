@@ -10,7 +10,7 @@ exclude: >-
     firmware/components/gfx/fonts/|
     firmware/components/gfx/gfx_icon_art\.c|
     firmware/components/gfx/spelling\.h|
-    firmware/components/map/(include/)?map_land_data\.|
+    firmware/components/map/(include/)?map_(land|water)_data\.|
     firmware/system/settings/cities\.|
     firmware/managed_components/|
     recovery/managed_components/|

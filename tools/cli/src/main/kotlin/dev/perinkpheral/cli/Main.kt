@@ -53,7 +53,7 @@ private const val USAGE = """perinkpheral - build, check and run perINKpheral ap
 
   What the project makes of its sources:
     perinkpheral check-generated [--source <geojson>]
-                                              committed fonts, icons, marks, spelling, map land and guide screens
+                                              committed fonts, icons, marks, spelling, map data and guide screens
     perinkpheral check-api                    OpenAPI paths and methods against the firmware routes
     perinkpheral check-pdf <kept> <made>       compare guide text, ignoring PDF metadata and pagination
     perinkpheral contract snapshot|check      record or check the frozen ABI (wasi-sdk required)
@@ -500,16 +500,11 @@ private fun run(raw: Array<String>): Int {
             if (report.failed.isNotEmpty()) return 1
         }
 
-        "map" -> println(
-            MapData.make(
-                MapData.source(
-                    arguments.option("source")?.let {
-                        File(it)
-                    },
-                ),
-                File(root(), "firmware/components/map"),
-            ),
-        )
+        "map" -> {
+            val dir = File(root(), "firmware/components/map")
+            println(MapData.make(MapData.source(arguments.option("source")?.let(::File)), dir))
+            println(MapWaterData.make(dir))
+        }
 
         "icons" -> println(
             "firmware/components/gfx/gfx_icon_art.c: ${Icons.make(root(), Sdk(root()).contract)} bytes of drawings",

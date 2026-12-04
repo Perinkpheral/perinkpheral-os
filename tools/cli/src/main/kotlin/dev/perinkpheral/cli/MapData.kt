@@ -5,6 +5,8 @@ import dev.perinkpheral.core.BuildError
 import dev.perinkpheral.core.Json
 import java.io.File
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import kotlin.math.ceil
 
@@ -22,7 +24,6 @@ object MapData {
     const val SOURCE_COMMIT = "ace5fed0eaf3c6c03c951e75b439ba8fffbc218e"
     const val SOURCE_PATH = "geojson/ne_10m_land.geojson"
     const val SOURCE_SHA256 = "1ac90796408bc6ad6911d69448485d3c4dbf2190370080368a09976e1c9f7416"
-    const val SOURCE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/$SOURCE_COMMIT/$SOURCE_PATH"
 
     const val WIDTH = 21600
     const val HEIGHT = 10800
@@ -36,33 +37,27 @@ object MapData {
 
     /** The pinned source: [given] when named, else a copy kept between runs, else downloaded.
      * Its SHA-256 must be the pinned one in every case. */
-    fun source(given: File?): File {
-        val file =
-            given
-                ?: File(
-                    System.getProperty("user.home"),
-                    ".perinkpheral/sources/ne_10m_land-${SOURCE_COMMIT.take(12)}.geojson",
-                )
+    fun source(given: File?): File = naturalEarth(SOURCE_PATH, SOURCE_SHA256, given)
+
+    fun naturalEarth(path: String, digest: String, given: File? = null): File {
+        val url = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/$SOURCE_COMMIT/$path"
+        val cache = File(System.getProperty("user.home"), ".perinkpheral/sources")
+        val file = given ?: File(cache, "${File(path).nameWithoutExtension}-${SOURCE_COMMIT.take(12)}.geojson")
         if (given == null && !file.isFile) {
-            file.parentFile.mkdirs()
-            val partial = File(file.path + ".part")
+            cache.mkdirs()
+            val partial = File.createTempFile(file.name, ".part", cache)
             try {
-                URI(SOURCE_URL).toURL().openStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+                URI(url).toURL().openStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+                if (sha256(partial.readBytes()) != digest) throw BuildError("$url: pinned SHA-256 differs")
+                Files.move(partial.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             } catch (error: java.io.IOException) {
+                throw BuildError("$url: ${error.message}")
+            } finally {
                 partial.delete()
-                throw BuildError("$SOURCE_URL: ${error.message}; download it and pass --source")
             }
-            if (sha256(partial.readBytes()) != SOURCE_SHA256) {
-                partial.delete()
-                throw BuildError("$SOURCE_URL: not the pinned file (SHA-256 differs)")
-            }
-            partial.renameTo(file)
         }
-        if (!file.isFile) throw BuildError("${file.path}: no such file")
-        if (sha256(file.readBytes()) !=
-            SOURCE_SHA256
-        ) {
-            throw BuildError("${file.path}: not $SOURCE_PATH at $SOURCE_COMMIT (SHA-256 differs)")
+        if (!file.isFile || sha256(file.readBytes()) != digest) {
+            throw BuildError("${file.path}: expected $path at $SOURCE_COMMIT (SHA-256 $digest)")
         }
         return file
     }

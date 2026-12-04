@@ -32,7 +32,7 @@ GFX_SRCS := $(GFX)/gfx.c $(GFX)/gfx_icons.c $(GFX)/gfx_icon_art.c $(WORDS)/words
 GFX_DEPS := $(GFX_SRCS) $(wildcard $(GFX)/include/*.h $(GFX)/*.h $(GFX)/fonts/*.h)
 # The map service, which the application runtime draws with.
 MAP      := $(COMP)/map
-MAP_SRCS := $(MAP)/map_geo.c $(MAP)/map_land.c $(MAP)/map_land_data.c $(MAP)/map_draw.c
+MAP_SRCS := $(MAP)/map_geo.c $(MAP)/map_land.c $(MAP)/map_land_data.c $(MAP)/map_draw.c $(MAP)/map_water.c $(MAP)/map_water_data.c
 MAP_DEPS := $(MAP_SRCS) $(wildcard $(MAP)/include/*.h)
 APP_SRCS := $(APPSYS)/wasm_check.c $(APPSYS)/answer_headers.c $(APPSYS)/xml_query.c $(APPSYS)/document_reader.c $(APPSYS)/json_document.c $(APPSYS)/app.c $(APPSYS)/app_api_draw.c $(APPSYS)/app_api_map.c $(APPSYS)/app_api_ui.c $(APPSYS)/app_api_data.c \
             $(APPSYS)/app_api_time.c $(APPSYS)/app_api_sys.c $(MAP_SRCS)
