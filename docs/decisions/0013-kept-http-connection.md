@@ -92,7 +92,19 @@ has these relevant behaviors:
 
 An ordinary idle kept HTTPS client is estimated at about 8 KiB of retained heap.
 The expected range is 6-10 KiB with no queued TCP data or partially consumed TLS record.
-This is a source-based estimate, not a device heap measurement or an upper bound.
+This is a source-based estimate, not an upper bound.
+
+## Memory measurement
+
+Measured on the device on 2026-12-04: free heap before and after the cleanup of the kept client.
+
+| Connection | Closes measured | Freed, bytes |
+|---|---|---|
+| HTTPS | 18, nine hosts | 6,060-6,736 |
+| HTTP | 3, one host | 2,736-2,772 |
+
+The measurement covers idle connections after a completed answer.
+It does not cover queued TCP data or a partially consumed TLS record.
 
 The generated `firmware/sdkconfig` enables TLS 1.2 and asymmetric 16,384-byte input and
 4,096-byte output limits.
@@ -160,5 +172,5 @@ No device is contacted or flashed by this change.
 ## Reopen when
 
 Revisit the source assumptions when ESP-IDF changes.
-Revisit the memory estimate when heap measurements or TLS configuration changes provide new evidence.
+Revisit the memory figures when the TLS configuration changes.
 A larger connection limit requires a separate architecture decision.
