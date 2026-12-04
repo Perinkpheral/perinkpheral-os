@@ -135,7 +135,8 @@ esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t client, const 
 {
     (void)client;
     CHECK(data == NULL && length == 0);
-    return ESP_OK;
+    /* As ESP-IDF: clearing deletes Content-Type, which a request without one reports. */
+    return ESP_ERR_NOT_FOUND;
 }
 esp_err_t esp_http_client_delete_all_headers(esp_http_client_handle_t client)
 {

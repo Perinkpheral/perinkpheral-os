@@ -355,7 +355,11 @@ static int configure_client(request_t *request, int method, esp_http_client_hand
         err = esp_http_client_clear_response_buffer(client);
     }
     if (err == ESP_OK) {
+        /* Clearing the post data deletes Content-Type and reports its absence as an error. */
         err = esp_http_client_set_post_field(client, NULL, 0);
+        if (err == ESP_ERR_NOT_FOUND) {
+            err = ESP_OK;
+        }
     }
     if (err == ESP_OK) {
         err = esp_http_client_delete_all_headers(client);
