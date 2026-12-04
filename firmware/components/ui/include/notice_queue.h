@@ -24,6 +24,7 @@ typedef struct {
     char second[NOTICE_QUEUE_LINE_BYTES];
     char detail[NOTICE_QUEUE_DETAIL_BYTES];
     char source[NOTICE_QUEUE_SOURCE_BYTES]; /* who posted it; empty when unknown */
+    int  timeout_s;                         /* on the screen this long, then dismissed; 0: until a press */
     int  icon;
 } notice_entry_t;
 
@@ -37,10 +38,10 @@ typedef struct {
 void notice_queue_init(notice_queue_t *queue);
 
 /* Appends a notice. A text that is too long is cut between characters; NULL is empty. `source`
- * is copied: the application may be removed while its notice waits. Returns false when the
- * queue is full. */
+ * is copied: the application may be removed while its notice waits. `timeout_s` counts from
+ * the moment the notice is shown, not from this call. Returns false when the queue is full. */
 bool notice_queue_add(notice_queue_t *queue, const char *first, const char *second, const char *detail,
-                      int icon, const char *source);
+                      int icon, const char *source, int timeout_s);
 
 /* The user dismissed the shown notice. Call from inside its scene's handler. */
 void notice_queue_dismiss(notice_queue_t *queue);

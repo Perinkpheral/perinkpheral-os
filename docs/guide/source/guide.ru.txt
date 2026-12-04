@@ -844,6 +844,15 @@ writes_files
 Enables <code>file_write()</code>. The device reserves 32 KB for the application's files from installation
 Разрешает <code>file_write()</code>. С момента установки устройство резервирует для файлов приложения 32 КБ
 
+notification_timeout
+=
+
+whole seconds, 1-3600
+целое число секунд, 1-3600
+
+Dismisses the application's notifications by themselves this long after each is shown. Absent: a notification stays until OK or BACK. Firmware older than 0.3.0 ignores the key
+Сама закрывает уведомления приложения через это время после показа каждого. Без ключа уведомление остаётся до OK или BACK. Прошивка старше 0.3.0 игнорирует ключ
+
 companion
 =
 

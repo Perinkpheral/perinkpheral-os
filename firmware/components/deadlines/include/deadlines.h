@@ -35,8 +35,9 @@ typedef enum {
     DEADLINE_CONFIRM,         /* timeout of the question on the screen */
     DEADLINE_MENU_IDLE,       /* idle timeout of the menu: the default application opens */
     DEADLINE_APP_UPDATE,      /* daily installed-application catalog check */
+    DEADLINE_NOTICE,          /* the notification on the screen is dismissed by its timeout */
 } deadline_kind_t;
-#define DEADLINE_KINDS (DEADLINE_APP_UPDATE + 1) /* number of kinds: the last one plus one */
+#define DEADLINE_KINDS (DEADLINE_NOTICE + 1) /* number of kinds: the last one plus one */
 
 /* `some_are_due` is called from the timer task when a deadline is due and not yet reported. It
  * returns true when the notification was accepted; on false the call is repeated. The receiver

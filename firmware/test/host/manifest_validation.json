@@ -24,6 +24,34 @@
     "manifest": "{\"name\": \"probe\", \"title\": \"Probe\", \"abi\": 3, \"writes_files\": null}"
   },
   {
+    "valid": true,
+    "manifest": "{\"name\": \"probe\", \"title\": \"Probe\", \"abi\": 3, \"notification_timeout\": 300}"
+  },
+  {
+    "valid": true,
+    "manifest": "{\"name\": \"probe\", \"title\": \"Probe\", \"abi\": 3, \"notification_timeout\": 3600}"
+  },
+  {
+    "valid": false,
+    "manifest": "{\"name\": \"probe\", \"title\": \"Probe\", \"abi\": 3, \"notification_timeout\": null}"
+  },
+  {
+    "valid": false,
+    "manifest": "{\"name\": \"probe\", \"title\": \"Probe\", \"abi\": 3, \"notification_timeout\": 0}"
+  },
+  {
+    "valid": false,
+    "manifest": "{\"name\": \"probe\", \"title\": \"Probe\", \"abi\": 3, \"notification_timeout\": 3601}"
+  },
+  {
+    "valid": false,
+    "manifest": "{\"name\": \"probe\", \"title\": \"Probe\", \"abi\": 3, \"notification_timeout\": 1.5}"
+  },
+  {
+    "valid": false,
+    "manifest": "{\"name\": \"probe\", \"title\": \"Probe\", \"abi\": 3, \"notification_timeout\": \"300\"}"
+  },
+  {
     "valid": false,
     "manifest": "{\"name\": \"probe\", \"title\": \"Probe\", \"abi\": 3, \"certificates\": null}"
   },

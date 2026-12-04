@@ -603,6 +603,16 @@ static app_manifest_result_t read_fields(const json_t *root, app_manifest_t *man
         return APP_MANIFEST_BAD_FIELD;
     }
     manifest->writes_files = json_is_true(writes_files);
+    const json_t *notification_timeout = json_get(root, "notification_timeout");
+    manifest->notification_timeout_s = 0;
+    if (notification_timeout != NULL) {
+        if (!json_is_number(notification_timeout) || !notification_timeout->is_whole ||
+            notification_timeout->number < 1 ||
+            notification_timeout->number > APP_NOTIFICATION_TIMEOUT_MAX_S) {
+            return APP_MANIFEST_BAD_FIELD;
+        }
+        manifest->notification_timeout_s = (uint16_t)notification_timeout->number;
+    }
     if (!read_certificates(json_get(root, "certificates"), &manifest->certificate_count)) {
         return APP_MANIFEST_BAD_FIELD;
     }

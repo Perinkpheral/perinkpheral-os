@@ -279,6 +279,7 @@ void app_on_draw(void)
   <tr><td class="c">intents</td><td><code>started</code>, <code>time_changed</code>, <code>network_up</code></td><td>Device events that load the application. An unknown value fails the build</td></tr>
   <tr><td class="c">system</td><td>true / false (default)</td><td>Enables the <code>sys_*</code> calls. The web page warns the user before installation</td></tr>
   <tr><td class="c">writes_files</td><td>true / false (default)</td><td>Enables <code>file_write()</code>. The device reserves 32 KB for the application's files from installation</td></tr>
+  <tr><td class="c">notification_timeout</td><td>whole seconds, 1-3600</td><td>Dismisses the application's notifications by themselves this long after each is shown. Absent: a notification stays until OK or BACK. Firmware older than 0.3.0 ignores the key</td></tr>
   <tr><td class="c">companion</td><td><code>https</code> URL</td><td>The developer's page, opened from the settings form, for setup a form cannot handle</td></tr>
   <tr><td class="c">certificates</td><td>up to 2 files of <code>files/</code></td><td>Certificate authorities trusted for this application's own requests, beside the ESP-IDF's root certificate bundle (section 8). The web page names them before installation</td></tr>
 </table>

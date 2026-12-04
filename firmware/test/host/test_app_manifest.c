@@ -82,6 +82,10 @@ static void test_defaults_and_unknown_fields(void)
     CHECK_STR(manifest.version, "");
     CHECK(!manifest.fullscreen);
     CHECK(manifest.poll_count == 0);
+    CHECK(manifest.notification_timeout_s == 0);
+    CHECK(parse("{\"name\":\"sun\",\"title\":\"Sun\",\"abi\":3,\"notification_timeout\":300}") ==
+          APP_MANIFEST_OK);
+    CHECK(manifest.notification_timeout_s == 300);
 }
 
 static void test_not_json(void)
@@ -742,7 +746,7 @@ static void test_id_collisions(void)
 static void test_response_formats(void)
 {
     /* A copy lives in every launcher slot and every application scene. */
-    CHECK(sizeof(app_manifest_t) <= 276);
+    CHECK(sizeof(app_manifest_t) <= 280); /* 276 and the notification timeout */
     CHECK(sizeof(app_poll_t) <= 3848);
     static const char format[] =
         "{\"abi\":3,\"name\":\"test\",\"title\":\"Test\",\"format\":\"xml\",\"polls\":[{\"url\":"

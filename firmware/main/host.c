@@ -495,6 +495,9 @@ static void answer_deadlines(void)
         case DEADLINE_APP_UPDATE:
             app_update_is_due();
             break;
+        case DEADLINE_NOTICE:
+            host_notice_timed_out();
+            break;
         case DEADLINE_STOP:
             stop(s_stop_reason);
             break;

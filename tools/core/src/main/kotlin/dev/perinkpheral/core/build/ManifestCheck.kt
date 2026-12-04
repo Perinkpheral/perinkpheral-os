@@ -19,6 +19,10 @@ class ManifestCheck(private val sdk: Sdk) {
     private val everyMin = sdk.limit("POLL_EVERY_MIN_S")
     private val everyMax = sdk.limit("POLL_EVERY_MAX_S")
     private val urlMax = sdk.limit("URL_MAX")
+
+    // An hour, as APP_NOTIFICATION_TIMEOUT_MAX_S in the firmware; the shared validation corpus holds both to it.
+    private val notificationTimeoutMax = 3600
+
     private val headersMax = sdk.limit("HEADERS_MAX")
     private val headerNameMax = sdk.limit("HEADER_NAME_MAX")
     private val headerValueMax = sdk.limit("HEADER_VALUE_MAX")
@@ -62,7 +66,7 @@ class ManifestCheck(private val sdk: Sdk) {
             manifest,
             listOf(
                 "version", "companion", "fullscreen", "system", "writes_files",
-                "certificates", "icon", "settings", "hosts", "intents", "polls", "firmware",
+                "certificates", "icon", "settings", "hosts", "intents", "polls", "firmware", "notification_timeout",
             ),
         )
         val name = manifest["name"]
@@ -92,6 +96,12 @@ class ManifestCheck(private val sdk: Sdk) {
         if ((manifest["fullscreen"] ?: false) !is Boolean) fail("$path: \"fullscreen\" must be true or false")
         if ((manifest["system"] ?: false) !is Boolean) fail("$path: \"system\" must be true or false")
         if ((manifest["writes_files"] ?: false) !is Boolean) fail("$path: \"writes_files\" must be true or false")
+        manifest["notification_timeout"]?.let { timeout ->
+            val seconds = (timeout as? Number)?.toDouble()
+            if (seconds == null || seconds != Math.floor(seconds) || seconds < 1 || seconds > notificationTimeoutMax) {
+                fail("$path: \"notification_timeout\" must be a whole number of seconds, 1-$notificationTimeoutMax")
+            }
+        }
         val certificates = manifest["certificates"] ?: emptyList<Any>()
         val fileName = Regex("[a-z0-9_-][a-z0-9._-]{0,${fileNameMax - 1}}")
         if (certificates !is List<*> || certificates.size > certificatesMax || certificates.any { file ->

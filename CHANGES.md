@@ -7,6 +7,7 @@ the previous release. Notes appear on GitHub, in the flasher and on the device's
 ## 0.3.0
 
 - A notification names its application in the header.
+- Manifest: `"notification_timeout"` (whole seconds, 1-3600) dismisses the application's notifications by themselves that long after each is shown. Without it a notification stays until OK or BACK, as before.
 - Applications can enable shaded relief, rivers and lakes independently through the existing map flags. Installed applications keep their original land and sea map.
 
 ## 0.2.3

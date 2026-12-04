@@ -27,10 +27,11 @@ extern "C" {
 
 /* The name is the application's folder, its key in the catalog and, after a prefix that
  * separates applications from the host, the NVS namespace of its store, which limits its length. */
-#define APP_NAME_MAX    MANIFEST_NAME_MAX
-#define APP_TITLE_MAX   MANIFEST_TITLE_MAX
-#define APP_VERSION_MAX MANIFEST_VERSION_MAX
-#define APP_AUTHOR_MAX  MANIFEST_AUTHOR_MAX
+#define APP_NAME_MAX                   MANIFEST_NAME_MAX
+#define APP_TITLE_MAX                  MANIFEST_TITLE_MAX
+#define APP_NOTIFICATION_TIMEOUT_MAX_S 3600 /* an hour */
+#define APP_VERSION_MAX                MANIFEST_VERSION_MAX
+#define APP_AUTHOR_MAX                 MANIFEST_AUTHOR_MAX
 
 /* What the host fetches for the application and how often. A poll is known to the application by
  * its number in the manifest. */
@@ -92,7 +93,11 @@ typedef struct {
      * APP_ICON_CELLS bits, a set bit ink. */
     bool has_icon;
     /* One bit per poll without a "url": a refresh poll, the application's own requests. */
-    uint8_t  refresh_polls;
+    uint8_t refresh_polls;
+    /* Seconds a notification of this application stays on the screen before Perinkpheral OS
+     * dismisses it ("notification_timeout", 1..APP_NOTIFICATION_TIMEOUT_MAX_S). 0: absent, it
+     * stays until a press. */
+    uint16_t notification_timeout_s;
     uint16_t icon[APP_ICON_CELLS];
 } app_manifest_t;
 

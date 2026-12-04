@@ -92,7 +92,7 @@
 #define REQUEST_TIMEOUT_S 15
 #define WAIT_MAX_MS       1000
 
-typedef enum { DUE_TIMER, DUE_ALARM, DUE_POLL, DUE_MINUTE, DUE_START } due_kind_t;
+typedef enum { DUE_TIMER, DUE_ALARM, DUE_POLL, DUE_MINUTE, DUE_START, DUE_NOTICE } due_kind_t;
 
 /* ---- options ---- */
 
@@ -1667,6 +1667,7 @@ static scene_reaction_t notice_button(scene_t *scene, scene_button_t button, sce
     scene_reaction_t reaction = { SCENE_IGNORED, NULL };
     if (press == SCENE_PRESS_SHORT && (button == SCENE_BUTTON_OK || button == SCENE_BUTTON_BACK)) {
         reaction.kind = SCENE_BACK;
+        cancel_due(DUE_NOTICE, 0);
         s_notice_is_open = false;
         memmove(&s_notices[0], &s_notices[1], sizeof s_notices[0] * (size_t)(NOTICES_MAX - 1));
         s_notice_count--;
@@ -1697,6 +1698,7 @@ static void notice_leave(scene_t *scene)
         s_notice_count--;
         s_notices_held = true;
     }
+    cancel_due(DUE_NOTICE, 0);
     s_notice_is_open = false;
 }
 
@@ -1726,6 +1728,10 @@ static void show_notices(void)
         s_notice_is_open = true;
         s_notice_scene.header_left = s_notices[0].source[0] != '\0' ? s_notices[0].source : NULL;
         wm_open(&s_wm, &s_notice_scene);
+        /* As the firmware: the manifest's "notification_timeout" counts from the showing. */
+        if (s_manifest.notification_timeout_s > 0) {
+            set_due(DUE_NOTICE, 0, (int64_t)s_manifest.notification_timeout_s * MS_PER_SECOND);
+        }
     }
 }
 
@@ -2124,6 +2130,15 @@ static void answer_due(const deadline_id_t *id)
         break;
     case DUE_START:
         load_app();
+        break;
+    case DUE_NOTICE:
+        /* Dismissed by its timeout, as by a press. */
+        if (s_notice_is_open) {
+            s_notice_is_open = false;
+            memmove(&s_notices[0], &s_notices[1], sizeof s_notices[0] * (size_t)(NOTICES_MAX - 1));
+            s_notice_count--;
+            wm_close(&s_wm, &s_notice_scene);
+        }
         break;
     }
 }

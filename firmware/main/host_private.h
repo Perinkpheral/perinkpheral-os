@@ -51,6 +51,8 @@ void host_notices_record_press(void);
  * app_on_blur or app_on_terminate, shows at the next press. */
 void host_notices_record_going_home(bool is_going);
 void host_confirm_timed_out(void);
+/* The shown notification's timeout passed: it is dismissed as by a press. */
+void host_notice_timed_out(void);
 
 /* ---- host_apps.c ---- */
 

@@ -16,7 +16,7 @@ extern "C" {
  * relative deadline is shifted, an absolute one is not. Pure, host-tested. */
 
 /* As many as can be set at once: see main/deadline_budget.c. */
-#define DEADLINES_MAX 233
+#define DEADLINES_MAX 234
 #define DEADLINE_NONE INT64_MAX
 
 /* Deadline identity: kind, owner within the kind (application id; 0 for kinds with one owner),

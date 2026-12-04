@@ -137,8 +137,8 @@ bool host_notify(const char *first, const char *second, const char *detail, int 
     /* Posted from inside the application's handler: the loaded application is the one that posts. */
     const char           *name = app_loaded_name();
     const app_manifest_t *app = name != NULL ? launcher_find(name) : NULL;
-    bool                  is_added = notice_queue_add(&s_notices, first, second, detail, icon,
-                                                      app != NULL ? app->title : NULL);
+    bool is_added = notice_queue_add(&s_notices, first, second, detail, icon, app != NULL ? app->title : NULL,
+                                     app != NULL ? (int)app->notification_timeout_s : 0);
     if (is_added && s_is_going_home) {
         s_is_held_by_user = true; /* not over the menu the user asked for */
     }
@@ -147,6 +147,24 @@ bool host_notify(const char *first, const char *second, const char *detail, int 
 
 static void on_notice_dismissed(void)
 {
+    deadlines_cancel(DEADLINE_NOTICE, 0, 0);
+    notice_queue_dismiss(&s_notices);
+}
+
+#define NOTICE_RETRY_MS 1000
+
+/* The timeout of the shown notification, from its application's manifest. A press that came
+ * first cancelled the deadline; one that comes with it finds the notice dismissed already. */
+void host_notice_timed_out(void)
+{
+    if (!notice_queue_is_shown(&s_notices)) {
+        return;
+    }
+    if (host_is_delivering()) {
+        /* Its scene is set aside for an answer in pieces: closed when the screen is back. */
+        deadlines_set_in(DEADLINE_NOTICE, 0, 0, NOTICE_RETRY_MS);
+        return;
+    }
     notice_queue_dismiss(&s_notices);
 }
 
@@ -178,6 +196,7 @@ static void process_notifications(void)
     /* The user's long press that empties the stack took it off the screen: seen. */
     if (notice_queue_is_shown(&s_notices) && !wm_has(&host_wm, s_notice_scene)) {
         notice_queue_gone(&s_notices);
+        deadlines_cancel(DEADLINE_NOTICE, 0, 0);
         s_is_held_by_user = true;
     }
     if (host_is_delivering() || s_is_held_by_user) {
@@ -190,6 +209,11 @@ static void process_notifications(void)
                                       on_notice_dismissed);
         wm_open(&host_wm, s_notice_scene);
         wm_invalidate(&host_wm, WM_CHANGED_URGENTLY);
+        /* Counted from the showing: a notice that waited its turn has its whole time. Without
+         * the deadline it stays until a press, as one without a timeout. */
+        if (entry->timeout_s > 0) {
+            deadlines_set_in(DEADLINE_NOTICE, 0, 0, (int64_t)entry->timeout_s * 1000);
+        }
     }
 }
 
