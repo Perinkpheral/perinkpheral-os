@@ -6,6 +6,7 @@ the previous release. Notes appear on GitHub, in the flasher and on the device's
 
 ## 0.3.0
 
+- A notification names its application in the header.
 - Applications can enable shaded relief, rivers and lakes independently through the existing map flags. Installed applications keep their original land and sea map.
 
 ## 0.2.3

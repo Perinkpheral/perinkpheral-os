@@ -71,9 +71,11 @@ scene_t *scene_confirm(const char *first, const char *second, int icon, const ch
                        scenes_answer_fn answer);
 
 /* A notice from an application, under the header: up to two large lines, a line of
- * ordinary text, an icon. OK and BACK both dismiss it, once. The texts must outlive the
- * scene's time on the screen; an empty one is NULL. */
-scene_t *scene_notify(const char *first, const char *second, const char *detail, int icon,
+ * ordinary text, an icon. `source`, the application's title, stands in the header's left
+ * side: "12:45, Amazon Leo" alone does not say which application speaks. OK and BACK both
+ * dismiss it, once. The texts must outlive the scene's time on the screen; an empty one is
+ * NULL. */
+scene_t *scene_notify(const char *first, const char *second, const char *detail, int icon, const char *source,
                       scenes_action_fn seen);
 
 /* A long operation such as a write of an update: two lines and three strokes under them.

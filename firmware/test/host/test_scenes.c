@@ -377,10 +377,12 @@ static void test_each_notice_is_another_question(void)
     CHECK(second_question == first_question);
     CHECK(first_number != 0 && second_question->question != 0 && second_question->question != first_number);
 
-    scene_t *first_notice = scene_notify("Time", "is up", NULL, 0, record_seen);
+    scene_t *first_notice = scene_notify("Time", "is up", NULL, 0, "Timer", record_seen);
     uint32_t first_notice_number = first_notice->question;
-    scene_t *second_notice = scene_notify("Meeting", "begins", NULL, 0, record_seen);
+    scene_t *second_notice = scene_notify("Meeting", "begins", NULL, 0, NULL, record_seen);
     CHECK(second_notice == first_notice && second_notice->asks_once);
+    /* The header names the application of the notice shown, not of the one before. */
+    CHECK(second_notice->header_left == NULL);
     CHECK(first_notice_number != 0 && second_notice->question != 0 &&
           second_notice->question != first_notice_number);
     notices_seen = 0;

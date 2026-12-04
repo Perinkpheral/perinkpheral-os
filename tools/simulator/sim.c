@@ -1653,7 +1653,7 @@ static const char *services_language(void)
 /* ---- notices ---- */
 
 static struct {
-    char first[64], second[64], detail[96];
+    char first[64], second[64], detail[96], source[48];
     int  icon;
 } s_notices[NOTICES_MAX];
 static int  s_notice_count;
@@ -1713,6 +1713,8 @@ static bool services_notify(const char *first, const char *second, const char *d
     snprintf(s_notices[s_notice_count].first, sizeof s_notices[0].first, "%s", first ? first : "");
     snprintf(s_notices[s_notice_count].second, sizeof s_notices[0].second, "%s", second ? second : "");
     snprintf(s_notices[s_notice_count].detail, sizeof s_notices[0].detail, "%s", detail ? detail : "");
+    /* As the firmware: the notice carries the title of the application that posted it. */
+    snprintf(s_notices[s_notice_count].source, sizeof s_notices[0].source, "%s", s_manifest.title);
     s_notices[s_notice_count].icon = icon;
     s_notice_count++;
     return true;
@@ -1722,6 +1724,7 @@ static void show_notices(void)
 {
     if (!s_notices_held && !s_notice_is_open && s_notice_count > 0 && !s_wm.suspended) {
         s_notice_is_open = true;
+        s_notice_scene.header_left = s_notices[0].source[0] != '\0' ? s_notices[0].source : NULL;
         wm_open(&s_wm, &s_notice_scene);
     }
 }

@@ -17,11 +17,13 @@ extern "C" {
 #define NOTICE_QUEUE_MAX          4
 #define NOTICE_QUEUE_LINE_BYTES   64 /* first and second, with the terminator; as in host_notice_t */
 #define NOTICE_QUEUE_DETAIL_BYTES 96
+#define NOTICE_QUEUE_SOURCE_BYTES 48 /* the posting application's title, as its manifest holds it */
 
 typedef struct {
     char first[NOTICE_QUEUE_LINE_BYTES];
     char second[NOTICE_QUEUE_LINE_BYTES];
     char detail[NOTICE_QUEUE_DETAIL_BYTES];
+    char source[NOTICE_QUEUE_SOURCE_BYTES]; /* who posted it; empty when unknown */
     int  icon;
 } notice_entry_t;
 
@@ -34,10 +36,11 @@ typedef struct {
 
 void notice_queue_init(notice_queue_t *queue);
 
-/* Appends a notice. A text that is too long is cut between characters; NULL is empty. Returns
- * false when the queue is full. */
+/* Appends a notice. A text that is too long is cut between characters; NULL is empty. `source`
+ * is copied: the application may be removed while its notice waits. Returns false when the
+ * queue is full. */
 bool notice_queue_add(notice_queue_t *queue, const char *first, const char *second, const char *detail,
-                      int icon);
+                      int icon, const char *source);
 
 /* The user dismissed the shown notice. Call from inside its scene's handler. */
 void notice_queue_dismiss(notice_queue_t *queue);

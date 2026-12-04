@@ -15,7 +15,7 @@ void notice_queue_init(notice_queue_t *queue)
 }
 
 bool notice_queue_add(notice_queue_t *queue, const char *first, const char *second, const char *detail,
-                      int icon)
+                      int icon, const char *source)
 {
     if (queue->count >= NOTICE_QUEUE_MAX) {
         return false;
@@ -24,6 +24,7 @@ bool notice_queue_add(notice_queue_t *queue, const char *first, const char *seco
     gfx_text_copy(entry->first, sizeof entry->first, first);
     gfx_text_copy(entry->second, sizeof entry->second, second);
     gfx_text_copy(entry->detail, sizeof entry->detail, detail);
+    gfx_text_copy(entry->source, sizeof entry->source, source);
     entry->icon = icon;
     return true;
 }

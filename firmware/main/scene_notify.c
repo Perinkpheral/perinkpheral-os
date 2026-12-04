@@ -48,7 +48,7 @@ static const scene_ops_t NOTIFY_OPS = {
     .draw = notify_draw,
 };
 
-scene_t *scene_notify(const char *first, const char *second, const char *detail, int icon,
+scene_t *scene_notify(const char *first, const char *second, const char *detail, int icon, const char *source,
                       scenes_action_fn seen)
 {
     static notify_scene_t notification = {
@@ -59,6 +59,7 @@ scene_t *scene_notify(const char *first, const char *second, const char *detail,
     notification.detail = detail;
     notification.icon = icon;
     notification.seen = seen;
+    notification.scene.header_left = source;
     /* The next notice reuses this scene: its own number keeps a press made for the
      * previous notice from dismissing it. */
     uint32_t question = notification.scene.question;

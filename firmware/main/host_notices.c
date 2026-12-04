@@ -19,7 +19,9 @@
 
 #include "deadlines.h"
 #include "events.h"
+#include "app.h"
 #include "host_api.h"
+#include "launcher.h"
 #include "notice_queue.h"
 #include "scenes.h"
 
@@ -132,7 +134,11 @@ static bool s_is_held_by_user;
 
 bool host_notify(const char *first, const char *second, const char *detail, int icon)
 {
-    bool is_added = notice_queue_add(&s_notices, first, second, detail, icon);
+    /* Posted from inside the application's handler: the loaded application is the one that posts. */
+    const char           *name = app_loaded_name();
+    const app_manifest_t *app = name != NULL ? launcher_find(name) : NULL;
+    bool                  is_added = notice_queue_add(&s_notices, first, second, detail, icon,
+                                                      app != NULL ? app->title : NULL);
     if (is_added && s_is_going_home) {
         s_is_held_by_user = true; /* not over the menu the user asked for */
     }
@@ -180,7 +186,8 @@ static void process_notifications(void)
     const notice_entry_t *entry = notice_queue_next(&s_notices);
     if (entry != NULL) {
         s_notice_scene = scene_notify(line_or_none(entry->first), line_or_none(entry->second),
-                                      line_or_none(entry->detail), entry->icon, on_notice_dismissed);
+                                      line_or_none(entry->detail), entry->icon, line_or_none(entry->source),
+                                      on_notice_dismissed);
         wm_open(&host_wm, s_notice_scene);
         wm_invalidate(&host_wm, WM_CHANGED_URGENTLY);
     }
