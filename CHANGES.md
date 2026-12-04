@@ -6,6 +6,7 @@ the previous release. Notes appear on GitHub, in the flasher and on the device's
 
 ## 0.3.0
 
+- Applications can talk to a device that speaks its own protocol over TCP: `raw_tcp_send()` connects to `tcp://host:port`, sends up to 512 bytes, delivers the answer in pieces and closes the connection. The destination and its port are listed in the manifest's `hosts`; a `url` setting accepts a TCP address. There is no TLS and no connection that stays open.
 - Consecutive GET requests from one application to the same server can share a connection for up to three seconds, avoiding repeated TLS handshakes.
 
 - A notification names its application in the header.

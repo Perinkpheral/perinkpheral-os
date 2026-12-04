@@ -375,7 +375,8 @@ static int32_t                   backoff_seconds = 120;
 static const standin_mutation_t *mutation;
 
 static void deliver(int32_t request, int32_t item, bool is_picked, const char *url, bool is_ready,
-                    bool is_permitted, const round_t *round, bool is_head, int32_t response_refusal)
+                    bool is_permitted, const round_t *round, bool is_head, bool is_exchange,
+                    int32_t response_refusal)
 {
     standin_t *host = standin();
     answer_t   answer = { 0 };
@@ -399,6 +400,14 @@ static void deliver(int32_t request, int32_t item, bool is_picked, const char *u
         host->marks[MARK_UNANSWERED]++;
         standin_note("no answer is kept for %s", url);
         status = HOST_FAILED_NO_ANSWER;
+    }
+    /* A TCP exchange has no HTTP status: its pieces come with 0, and a peer that answers a
+     * request with a refusal is, for an exchange, a peer that gave no answer. */
+    if (is_exchange && round->kind == ROUND_HTTP && status >= 0) {
+        status = HOST_FAILED_NO_ANSWER;
+        answer = (answer_t){ 0 };
+    } else if (is_exchange && status >= 0) {
+        status = 0;
     }
     const standin_pair_t cache_headers[] = { { "Cache-Control", "max-age=60" } };
     char                 retry_after[16];
@@ -441,6 +450,11 @@ static void deliver(int32_t request, int32_t item, bool is_picked, const char *u
     }
     if (is_head) {
         answer.length = 0; /* poller_net.c: HEAD has no response body, with either delivery mode */
+    }
+    if (is_exchange) {
+        answer.headers = NULL;
+        answer.header_count = 0;
+        standin_answer_exchange();
     }
     standin_answer_headers(answer.headers, answer.header_count);
     standin_answer_method(is_head ? HOST_HTTP_HEAD : HOST_HTTP_GET);
@@ -491,6 +505,7 @@ typedef struct {
     int32_t        request; /* otherwise an answer: a poll or a request's tag */
     int32_t        item;
     bool           is_picked, is_ready, is_permitted, is_head;
+    bool           is_exchange; /* the answer of a TCP exchange */
     bool           is_refresh;  /* a refresh poll is due: no answer, the application asks */
     bool           is_settings; /* the user saved the settings */
     char           url[STANDIN_URL_BYTES];
@@ -512,7 +527,8 @@ static void dispatch(const delivery_t *delivery)
         standin_refresh(delivery->request);
     } else {
         deliver(delivery->request, delivery->item, delivery->is_picked, delivery->url, delivery->is_ready,
-                delivery->is_permitted, delivery->round, delivery->is_head, delivery->response_refusal);
+                delivery->is_permitted, delivery->round, delivery->is_head, delivery->is_exchange,
+                delivery->response_refusal);
     }
 }
 
@@ -599,8 +615,9 @@ static void answer_manifest_polls(const round_t *round, int32_t response_refusal
                                   .is_head = standin_subject.polls[poll].method == HOST_HTTP_HEAD,
                                   .round = round,
                                   .response_refusal = response_refusal };
+            /* A poll whose URL became a TCP address is not ready, as on the device. */
             answer.is_ready = standin_poll_url(poll, answer.item, answer.url, sizeof answer.url) &&
-                              standin_poll_ready(poll, answer.item);
+                              !standin_has_tcp_scheme(answer.url) && standin_poll_ready(poll, answer.item);
             dispatch_or_defer(&answer);
             if (host->poll_network_failed[poll]) {
                 break;
@@ -653,6 +670,7 @@ static void answer_round_with_refusal(const round_t *round, int32_t response_ref
                               .item = -1,
                               .round = round,
                               .is_head = request.method == HOST_HTTP_HEAD,
+                              .is_exchange = request.method == STANDIN_METHOD_TCP,
                               .response_refusal = response_refusal,
                               .is_ready = standin_headers_ready(&request),
                               .is_permitted = standin_url_allowed(request.url) };

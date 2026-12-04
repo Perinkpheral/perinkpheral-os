@@ -22,7 +22,7 @@ BUILD    := build
 
 INCLUDES := -I$(BUILD) -I$(APPSYS)/include -I$(COMP)/appstore/include -I$(UI)/include -I$(GFX)/include -I$(COMP)/words/include -I$(GFX)/fonts -I$(MAP)/include \
             -I$(QR)/include -I$(QR)/qrcodegen -I$(WASM3) -I$(SDK) -I$(SDK)/lib \
-            -I$(COMP)/board/include -I$(COMP)/appconf/include -I$(COMP)/deadlines/include -I$(FW)/main
+            -I$(COMP)/board/include -I$(COMP)/appconf/include -I$(COMP)/deadlines/include -I$(FW)/main -Istubs
 OPT      ?= -O2 -g
 # The interpreter's limits are the device's (m3_limits.h), in wasm3 and in every file that
 # includes its headers.
@@ -33,6 +33,7 @@ WASM3_FLAGS := -std=c11 -O2 -w $(WASM3_LIMITS)
 LDLIBS   := -lpthread -lm
 
 SOURCES := sim.c \
+           $(FW)/main/poller_tcp.c \
            $(APPSYS)/wasm_check.c $(APPSYS)/answer_headers.c $(APPSYS)/xml_query.c $(APPSYS)/document_reader.c $(APPSYS)/json_document.c $(APPSYS)/app.c $(APPSYS)/app_api_draw.c $(APPSYS)/app_api_map.c $(APPSYS)/app_api_ui.c $(APPSYS)/app_api_data.c \
            $(APPSYS)/app_api_time.c $(APPSYS)/app_api_sys.c \
            $(APPSYS)/app_scene.c $(APPSYS)/app_delivery.c $(COMP)/appstore/app_store.c \

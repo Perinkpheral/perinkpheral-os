@@ -92,6 +92,12 @@ static void close_unwanted_answer(const char *app_name, int request, const host_
     poller_deliver_answer(app_name, &delivery);
 }
 
+void poller_deliver_close_unwanted(const char *app_name, int request, const host_answer_info_t *response,
+                                   const answer_headers_t *headers)
+{
+    close_unwanted_answer(app_name, request, response, headers);
+}
+
 void poller_deliver_set_item(int item)
 {
     s_item = item;
@@ -263,4 +269,15 @@ void poller_deliver_failure_to(const char *app_name, int poll_number, bool wants
 void poller_deliver_failure(const char *app_name, int poll_number, bool wants_values, int why)
 {
     poller_deliver_failure_to(app_name, poll_number, wants_values, why, false);
+}
+
+void poller_deliver_exchange_failure(const char *app_name, int request, int why)
+{
+    static const answer_headers_t RAW_ONLY = { .raw_only = true };
+    app_delivery_t                delivery = { .kind = APP_DELIVERY_PIECE,
+                                               .request = request,
+                                               .http_status = why,
+                                               .headers = &RAW_ONLY,
+                                               .flags = HOST_DATA_FAILED };
+    poller_deliver_answer(app_name, &delivery);
 }

@@ -109,6 +109,38 @@ static void test_what_it_carries(void)
     CHECK(queue.last_served == REQUEST_QUEUE_NO_APP); /* given up is not served */
 }
 
+static void test_an_exchange(void)
+{
+    fresh();
+    static const uint8_t DATA[] = { 0x3C, 0, 0x14 };
+    CHECK(request_queue_add_exchange(&queue, A, "owner", 21, "tcp://192.168.1.61:5000", DATA,
+                                     (int)sizeof DATA, 300, 2000, 9) == REQUEST_QUEUE_ADDED);
+    const queued_request_t *request = request_queue_at(&queue, request_queue_next(&queue));
+    CHECK(request->app == A && request->number == 21 && request->method == APP_REQUEST_TCP &&
+          request->queued_ms == 9 && request->header_count == 0 && request->body_length == 3);
+    CHECK(request->quiet_ms == 300 && request->listen_ms == 2000);
+    const char *at = request_queue_url(request);
+    CHECK(strcmp(at, "tcp://192.168.1.61:5000") == 0);
+    CHECK(memcmp(request_queue_after(at), DATA, sizeof DATA) == 0);
+    /* An HTTP request has no times, and both kinds count against one limit. */
+    CHECK(add(A, 1, 0));
+    const queued_request_t *plain = NULL;
+    int                     waiting = 0;
+    for (int slot = 0; slot < REQUEST_QUEUE_SLOTS; slot++) {
+        const queued_request_t *one = request_queue_at(&queue, slot);
+        if (one != NULL) {
+            waiting++;
+            plain = one->method == APP_REQUEST_TCP ? plain : one;
+        }
+    }
+    CHECK(waiting == 2 && plain != NULL && plain->quiet_ms == 0 && plain->listen_ms == 0);
+    for (int i = 2; i < HOST_HTTP_PENDING_MAX; i++) {
+        CHECK(add(A, i, 0));
+    }
+    CHECK(request_queue_add_exchange(&queue, A, "owner", 22, "tcp://192.168.1.61:5000", DATA,
+                                     (int)sizeof DATA, 300, 2000, 9) == REQUEST_QUEUE_FULL);
+}
+
 static void test_overdue_and_gone(void)
 {
     fresh();
@@ -152,6 +184,7 @@ int main(void)
     test_turns();
     test_limits();
     test_what_it_carries();
+    test_an_exchange();
     test_overdue_and_gone();
     REPORT();
 }

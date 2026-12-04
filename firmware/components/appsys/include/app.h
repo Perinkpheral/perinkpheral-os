@@ -20,15 +20,18 @@ extern "C" {
  * same code runs in the host tests with the real interpreter. */
 
 /* Arguments of http_send() (host_api.h). `body` points into application memory; a receiver that
- * keeps the request copies it. */
+ * keeps the request copies it. A TCP exchange (raw_tcp_send) is the same request with the method
+ * APP_REQUEST_TCP: its address in `url`, its bytes in `body`, no headers, and its two times. */
 typedef struct {
     int            tag;    /* request number of the answer; chosen by the application */
-    int            method; /* HOST_HTTP_* */
+    int            method; /* HOST_HTTP_*, or APP_REQUEST_TCP */
     char           url[APP_URL_MAX + 1];
     app_header_t   headers[APP_HEADERS_MAX];
     int            header_count;
     const uint8_t *body;
     int32_t        body_length;
+    int32_t        quiet_ms;  /* APP_REQUEST_TCP only */
+    int32_t        listen_ms; /* APP_REQUEST_TCP only */
 } app_request_t;
 
 /* Device functions for an application, except drawing. */
@@ -49,7 +52,7 @@ typedef struct {
     bool (*dithers)(void);
     /* Fetches poll `poll` now. False: no such poll. */
     bool (*poll_run)(const char *app_name, int poll);
-    /* Queues the request. Returns HOST_OK or HOST_ERR_*. */
+    /* Queues the request, HTTP or a TCP exchange. Returns HOST_OK or HOST_ERR_*. */
     int32_t (*http_send)(const char *app_name, const app_request_t *request);
     /* Sets or clears (0) the code override. Returns HOST_OK or HOST_ERR_*. */
     int32_t (*poll_set_interval)(const char *app_name, int poll, uint32_t every_s);

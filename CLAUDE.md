@@ -105,8 +105,9 @@ board notes: `docs/specification.md`, "Hardware".
   logic onto GPIO and tasks.
 - **Display.** Applications draw only in `app_on_draw()`. The display service compares
   frames and decides between partial refresh, full refresh and waiting.
-- **Network.** Applications have no sockets. Manifest polls and `http_send()` go
-  through one queue in `firmware/main/poller.c`, one request at a time per device.
+- **Network.** Applications have no sockets. Manifest polls, `http_send()` and
+  `raw_tcp_send()` go through one queue in `firmware/main/poller.c`, one request at a
+  time per device.
 - **Untrusted modules.** `app.c` and `app_api_*.c` check every pointer and length
   against module memory. Those files stay free of ESP-IDF.
 - **Recovery.** A separate ESP-IDF project in `recovery/` alone writes the main slot.

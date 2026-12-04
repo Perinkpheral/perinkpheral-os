@@ -285,7 +285,10 @@ bool poller_net_lacks_settings(const char *name)
     (void)name;
     return lacks_settings;
 }
-void poller_net_request(const char *name, const poller_ask_t *ask)
+static poller_ask_t last_ask;
+static uint8_t      last_ask_first_byte;
+static char         last_ask_url[APP_URL_MAX + 1];
+void                poller_net_request(const char *name, const poller_ask_t *ask)
 {
     if (retry_after != 0) {
         NET_HOST.retry_after(retry_after);
@@ -293,7 +296,11 @@ void poller_net_request(const char *name, const poller_ask_t *ask)
     }
     clock_ms += response_ms;
     raw_sent++;
-    int                  status = raw_status != 0 ? raw_status : 200;
+    last_ask = *ask;
+    last_ask_first_byte = ask->body_length > 0 ? ask->body[0] : 0;
+    strlcpy(last_ask_url, ask->url, sizeof last_ask_url);
+    /* An exchange that is answered has no status. */
+    int                  status = raw_status != 0 ? raw_status : ask->method == APP_REQUEST_TCP ? 0 : 200;
     const app_delivery_t answer = { .kind = APP_DELIVERY_PIECE,
                                     .request = ask->number,
                                     .http_status = status,
@@ -301,8 +308,9 @@ void poller_net_request(const char *name, const poller_ask_t *ask)
                                                         : HOST_DATA_FIRST | HOST_DATA_LAST };
     NET_HOST.deliver(name, &answer);
 }
-void poller_net_report_failure(const char *name, int number, int why)
+void poller_net_report_failure(const char *name, int number, int why, bool is_exchange)
 {
+    (void)is_exchange;
     failures_reported++;
     const app_delivery_t answer = {
         .kind = APP_DELIVERY_PIECE, .request = number, .http_status = why, .flags = HOST_DATA_FAILED
@@ -861,6 +869,78 @@ static void test_request_admission(void)
     CHECK(!run_pending_request(0));
 }
 
+static void test_exchange_admission(void)
+{
+    reset_poller();
+    CHECK(schedule_installed() == 1);
+    served_manifest = "{\"name\":\"probe\",\"title\":\"Probe\",\"abi\":3,"
+                      "\"hosts\":[\"example.test\",\"192.168.1.61:5000\"]}";
+    static const uint8_t COMMAND[] = { 0x3C, 0x01, 0x00, 0x14 };
+    app_request_t        asked = { .tag = HOST_REQUEST_FIRST + 5,
+                                   .method = APP_REQUEST_TCP,
+                                   .url = "tcp://192.168.1.61:5001",
+                                   .body = COMMAND,
+                                   .body_length = sizeof COMMAND,
+                                   .quiet_ms = 300,
+                                   .listen_ms = 2000 };
+    /* Another port, a host listed without one, and a URL in place of an address. */
+    CHECK(poller_request("probe", &asked) == HOST_ERR_ARGUMENT);
+    strcpy(asked.url, "tcp://example.test:443");
+    CHECK(poller_request("probe", &asked) == HOST_ERR_ARGUMENT);
+    strcpy(asked.url, "https://example.test/api");
+    CHECK(poller_request("probe", &asked) == HOST_ERR_ARGUMENT);
+    CHECK(!run_pending_request(0) && deliveries == 0);
+    /* And an address in place of a URL. */
+    app_request_t request = { .tag = HOST_REQUEST_FIRST,
+                              .method = HOST_HTTP_GET,
+                              .url = "tcp://192.168.1.61:5000" };
+    CHECK(poller_request("probe", &request) == HOST_ERR_ARGUMENT);
+    CHECK(!run_pending_request(0) && deliveries == 0);
+
+    /* The exchange waits its turn and is made with its address, bytes and times. */
+    strcpy(asked.url, "tcp://192.168.1.61:5000");
+    CHECK(poller_request("probe", &asked) == HOST_OK);
+    CHECK(raw_sent == 0 && deliveries == 0);
+    CHECK(run_pending_request(0) && raw_sent == 1 && deliveries == 1);
+    CHECK(last_ask.method == APP_REQUEST_TCP && last_ask.number == asked.tag);
+    CHECK_STR(last_ask_url, "tcp://192.168.1.61:5000");
+    CHECK(last_ask.body_length == 4 && last_ask_first_byte == 0x3C && last_ask.header_count == 0);
+    CHECK(last_ask.quiet_ms == 300 && last_ask.listen_ms == 2000);
+    CHECK(!run_pending_request(0));
+
+    /* Without a network it fails as a request does. */
+    CHECK(poller_request("probe", &asked) == HOST_OK);
+    CHECK(run_pending_request(HOST_FAILED_NO_NETWORK) && failures_reported == 1);
+    CHECK(delivered_request == asked.tag && delivered_status == HOST_FAILED_NO_NETWORK);
+
+    /* An answered exchange ends the row of failures, although its status is 0: after the steps
+     * are spent and an answer, a failure takes the first step again. */
+    reset_poller();
+    served_manifest = "{\"name\":\"probe\",\"title\":\"Probe\",\"abi\":3,\"hosts\":[\"192.168.1.61:5000\"]}";
+    installed_apps[0].refresh_polls = 1;
+    CHECK(schedule_installed() == 1);
+    advance_to(0);
+    CHECK(run_wanted_poll() && POLL_DEADLINE(0) == 3600000);
+    static const int64_t STEPS_MS[] = { 60000, 300000, 900000 };
+    int64_t              at_ms = 0;
+    for (int step = 0; step < 3; step++) {
+        CHECK(poller_request("probe", &asked) == HOST_OK);
+        raw_status = HOST_FAILED_NO_ANSWER;
+        CHECK(run_pending_request(0));
+        CHECK(POLL_DEADLINE(0) == at_ms + STEPS_MS[step]);
+        at_ms += STEPS_MS[step];
+        advance_to(at_ms);
+        CHECK(run_wanted_poll());
+    }
+    raw_status = 0;
+    CHECK(poller_request("probe", &asked) == HOST_OK);
+    CHECK(run_pending_request(0) && delivered_status == 0);
+    CHECK(poller_request("probe", &asked) == HOST_OK);
+    raw_status = HOST_FAILED_NO_ANSWER;
+    CHECK(run_pending_request(0));
+    CHECK(POLL_DEADLINE(0) == at_ms + 60000);
+}
+
 static void test_settings_save_during_retry_after(void)
 {
     for (int dispatch_before_settings = 0; dispatch_before_settings <= 1; dispatch_before_settings++) {
@@ -1254,6 +1334,7 @@ int main(void)
     test_delivery_rejection();
     test_queued_request_memory_wait();
     test_request_admission();
+    test_exchange_admission();
     test_long_retry_after_survives_reload();
     test_list_round_stops_when_body_outlasts_retry_after();
     test_expired_retry_after_cancels_suspended_rounds();

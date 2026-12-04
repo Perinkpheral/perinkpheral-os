@@ -461,10 +461,13 @@ class ManifestCheck(private val sdk: Sdk) {
         }
     }
 
-    /** app_manifest_hosts.c: host_in_url, manifest_is_server_value and manifest_is_link_value. Authority
-     * and port parsing must stay identical; no separate DNS validator. */
+    /** app_manifest_hosts.c: host_in_url, host_in_tcp_address, manifest_is_server_value and
+     * manifest_is_link_value. Authority and port parsing must stay identical; no separate DNS validator.
+     * A server may be a TCP address, "tcp://host:port": its port is always written. */
     private fun isAddressDefault(value: String, serverOnly: Boolean): Boolean {
+        val isTcp = serverOnly && value.startsWith("tcp://")
         val address = when {
+            isTcp -> value.removePrefix("tcp://")
             value.startsWith("https://") -> value.removePrefix("https://")
             value.startsWith("http://") -> value.removePrefix("http://")
             else -> return false
@@ -474,7 +477,7 @@ class ManifestCheck(private val sdk: Sdk) {
         if (serverOnly && authority.length != address.length) return false
         if (!serverOnly && value.any { it !in '!'..'~' }) return false
         val colon = authority.indexOf(':')
-        if (colon < 0) return true
+        if (colon < 0) return !isTcp
         val port = authority.substring(colon + 1)
         if (colon == 0 || port.isEmpty() || port.any { it !in '0'..'9' }) return false
         // Leading zeroes are permitted by the firmware, regardless of digit count.

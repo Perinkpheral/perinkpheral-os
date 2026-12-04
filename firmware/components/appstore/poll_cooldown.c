@@ -70,6 +70,11 @@ poll_outcome_t poll_recovery_outcome(int status)
     return POLL_OUTCOME_NONE;
 }
 
+poll_outcome_t poll_exchange_outcome(int status)
+{
+    return status == 0 ? POLL_OUTCOME_OK : poll_recovery_outcome(status);
+}
+
 uint32_t poll_recovery_delay_ms(int failures)
 {
     static const uint32_t DELAYS_MS[POLL_RECOVERY_STEPS] = { 60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000 };

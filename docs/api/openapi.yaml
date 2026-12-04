@@ -576,7 +576,8 @@ paths:
                 Other values must match the declared type: toggle is "0" or "1";
                 choice is a declared option; number is decimal text without an
                 exponent; url is an http/https server address without a path,
-                query, fragment or user information; link is a complete http/https
+                query, fragment or user information, or a TCP address
+                tcp://host:port with the port required; link is a complete http/https
                 address without spaces or user information. Values are printable
                 ASCII except list separators. A nonempty list contains LF-separated,
                 nonempty printable ASCII items of at most 63 bytes, with no trailing LF.

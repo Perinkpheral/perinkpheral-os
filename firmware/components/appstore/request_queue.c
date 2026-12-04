@@ -13,10 +13,12 @@ void request_queue_init(request_queue_t *queue)
     queue->last_served = REQUEST_QUEUE_NO_APP;
 }
 
-request_queue_result_t request_queue_add(request_queue_t *queue, int app, const char *app_name, int number,
-                                         int method, const char *url, const app_header_t *headers,
-                                         int header_count, const uint8_t *body, int body_length,
-                                         int64_t now_ms)
+_Static_assert(HOST_TCP_LISTEN_MAX_MS <= UINT16_MAX, "the times of an exchange are kept in 16 bits");
+
+static request_queue_result_t add(request_queue_t *queue, int app, const char *app_name, int number,
+                                  int method, const char *url, const app_header_t *headers, int header_count,
+                                  const uint8_t *body, int body_length, int quiet_ms, int listen_ms,
+                                  int64_t now_ms)
 {
     size_t bytes = sizeof(queued_request_t) + strlen(url) + 1 + (size_t)body_length;
     for (int i = 0; i < header_count; i++) {
@@ -46,6 +48,8 @@ request_queue_result_t request_queue_add(request_queue_t *queue, int app, const 
     request->method = method;
     request->header_count = header_count;
     request->body_length = body_length;
+    request->quiet_ms = (uint16_t)quiet_ms;
+    request->listen_ms = (uint16_t)listen_ms;
     request->bytes = bytes;
     char *at = request->text;
     at = stpcpy(at, url) + 1;
@@ -59,6 +63,24 @@ request_queue_result_t request_queue_add(request_queue_t *queue, int app, const 
     queue->slots[free_slot] = request;
     queue->bytes += bytes;
     return REQUEST_QUEUE_ADDED;
+}
+
+request_queue_result_t request_queue_add(request_queue_t *queue, int app, const char *app_name, int number,
+                                         int method, const char *url, const app_header_t *headers,
+                                         int header_count, const uint8_t *body, int body_length,
+                                         int64_t now_ms)
+{
+    return add(queue, app, app_name, number, method, url, headers, header_count, body, body_length, 0, 0,
+               now_ms);
+}
+
+request_queue_result_t request_queue_add_exchange(request_queue_t *queue, int app, const char *app_name,
+                                                  int number, const char *address, const uint8_t *data,
+                                                  int data_length, int quiet_ms, int listen_ms,
+                                                  int64_t now_ms)
+{
+    return add(queue, app, app_name, number, APP_REQUEST_TCP, address, NULL, 0, data, data_length, quiet_ms,
+               listen_ms, now_ms);
 }
 
 bool request_queue_is_owned_by(const queued_request_t *request, int app, const char *app_name)

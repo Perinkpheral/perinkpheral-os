@@ -84,7 +84,7 @@ TESTS   += test_app_update_schedule
 TESTS   += test_app_install test_system_settings
 TESTS   += test_wifi_events test_web_connections test_question_press test_launcher
 TESTS   += test_poll_cooldown test_poll_memory test_poll_transport
-TESTS   += test_poller_net
+TESTS   += test_poller_net test_poller_tcp
 TESTS   += test_status
 TESTS   += test_app_host_time
 TESTS   += test_settings test_app_kv_store test_glyphs test_low_battery
@@ -396,6 +396,9 @@ test_app_update_policy: test_app_update_policy.c tinytest.h $(MANIFEST_SRCS) $(A
 
 test_app_space: test_app_space.c tinytest.h $(APPSTORE)/app_space.c $(APPSTORE)/include/app_space.h
 	$(CC) $(CFLAGS) $(MANIFEST_FLAGS) -o $@ test_app_space.c $(APPSTORE)/app_space.c
+
+test_poller_tcp: test_poller_tcp.c tinytest.h $(MAIN)/poller_tcp.c $(MAIN)/poller_tcp.h $(wildcard tcp_stubs/lwip/*.h)
+	$(CC) $(CFLAGS) -D_DARWIN_C_SOURCE -pthread -Itcp_stubs -I$(SDK) -I$(MAIN) -o $@ test_poller_tcp.c $(MAIN)/poller_tcp.c
 
 test_request_queue: test_request_queue.c tinytest.h $(APPSTORE)/request_queue.c $(APPSTORE)/include/request_queue.h
 	$(CC) $(CFLAGS) $(MANIFEST_FLAGS) -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -o $@ test_request_queue.c $(APPSTORE)/request_queue.c

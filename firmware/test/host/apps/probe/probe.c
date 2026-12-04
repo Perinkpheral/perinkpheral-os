@@ -763,6 +763,42 @@ void app_on_draw(void)
             HOST_ERR_ARGUMENT) {
         mark(18, ROW_VALUES);
     }
+    static const char    ADDRESS[] = "tcp://{{node}}";
+    static const uint8_t COMMAND[] = { 0x3C, 0x01, 0x00, 0x14 };
+    enum { REQUEST_EXCHANGE = HOST_REQUEST_FIRST + 7 };
+    if (raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, sizeof ADDRESS - 1, COMMAND, sizeof COMMAND, 300, 2000) ==
+            HOST_OK &&
+        /* A tag that could be taken for a poll. */
+        raw_tcp_send(HOST_REQUEST_FIRST - 1, ADDRESS, sizeof ADDRESS - 1, COMMAND, sizeof COMMAND, 300,
+                     2000) == HOST_ERR_ARGUMENT &&
+        /* Times outside the limits, and a silence longer than the listening. */
+        raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, sizeof ADDRESS - 1, COMMAND, sizeof COMMAND,
+                     HOST_TCP_QUIET_MIN_MS - 1, 2000) == HOST_ERR_ARGUMENT &&
+        raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, sizeof ADDRESS - 1, COMMAND, sizeof COMMAND, 300,
+                     HOST_TCP_LISTEN_MAX_MS + 1) == HOST_ERR_ARGUMENT &&
+        raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, sizeof ADDRESS - 1, COMMAND, sizeof COMMAND, 300, 0) ==
+            HOST_ERR_ARGUMENT &&
+        raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, sizeof ADDRESS - 1, COMMAND, sizeof COMMAND, 2001, 2000) ==
+            HOST_ERR_ARGUMENT &&
+        raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, sizeof ADDRESS - 1, COMMAND, sizeof COMMAND, -1, 2000) ==
+            HOST_ERR_ARGUMENT &&
+        /* Too many bytes, bytes and an address outside the memory, no address, a line break. */
+        raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, sizeof ADDRESS - 1, COMMAND, HOST_TCP_DATA_MAX + 1, 300,
+                     2000) == HOST_ERR_ARGUMENT &&
+        raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, sizeof ADDRESS - 1, COMMAND, -1, 300, 2000) ==
+            HOST_ERR_ARGUMENT &&
+        raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, sizeof ADDRESS - 1, (const void *)0xFFFFFF00u, 4, 300,
+                     2000) == HOST_ERR_ARGUMENT &&
+        raw_tcp_send(REQUEST_EXCHANGE, (const char *)0xFFFFFF00u, 8, COMMAND, sizeof COMMAND, 300, 2000) ==
+            HOST_ERR_ARGUMENT &&
+        raw_tcp_send(REQUEST_EXCHANGE, ADDRESS, 0, COMMAND, sizeof COMMAND, 300, 2000) == HOST_ERR_ARGUMENT &&
+        raw_tcp_send(REQUEST_EXCHANGE, "tcp://a:1\nb", 11, COMMAND, sizeof COMMAND, 300, 2000) ==
+            HOST_ERR_ARGUMENT &&
+        /* Nothing to send, and listening without a silence, are exchanges too. */
+        raw_tcp_send(REQUEST_EXCHANGE + 1, ADDRESS, sizeof ADDRESS - 1, COMMAND, 0, 0,
+                     HOST_TCP_LISTEN_MAX_MS) == HOST_OK) {
+        mark(22, ROW_VALUES);
+    }
     if (alarms_rung == 1) {
         mark(16, ROW_VALUES);
     }

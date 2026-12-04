@@ -90,6 +90,11 @@ class Sdk(val root: File) {
             if (polls.any { (it["method"] ?: "GET") != "GET" || it.containsKey("body") }) add("POLL_METHOD")
             if (polls.any { it["manual"] == true }) add("POLL_MANUAL")
             if ((manifest["settings"] as? List<*>).orEmpty().size > SETTINGS_BEFORE_TWELVE) add("SETTINGS_TWELVE")
+            // A server setting whose default is a TCP address loads only where raw_tcp_send exists.
+            val settings = (manifest["settings"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+            if (settings.any { it["type"] == "url" && (it["default"] as? String)?.startsWith("tcp://") == true }) {
+                add("raw_tcp_send")
+            }
         }
     }
 

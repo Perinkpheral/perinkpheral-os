@@ -201,6 +201,14 @@ The stand-in follows the firmware's ownership of recovery and of "Not set up":
   `HOST_DATA_FAILED` with `HOST_FAILED_NO_ANSWER` in a new instance. A poll's answer that stops
   has no further call.
 
+A TCP exchange of `raw_tcp_send()` is answered by the mock kept under its address,
+`tcp://host:port`. Its pieces come with status 0, without headers and never as a
+document; the mock's `status` and `headers` are not used. A round that answers requests
+with an HTTP refusal gives an exchange `HOST_FAILED_NO_ANSWER`: a peer has no status to
+refuse with. The stand-in admits an exchange as the firmware does: the address filled
+and allowed by `hosts` with its port, the limits of `sdk/host/net.h`, and the same
+queue as `http_send()`.
+
 `headers` in a mock is an object of response headers. `answer_header()` exposes them
 case-insensitively. Decimal-seconds and IMF-fixdate GMT Retry-After headers expose normalized `retry_after` in `answer_info()`, using the same parser as firmware and simulator.
 The stand-in observes early raw requests instead of refusing them, so an ignored raw-request deadline fails. Manifest-poll requests coalesce and wait for the accepted-call window and server cooldown.

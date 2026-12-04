@@ -79,6 +79,12 @@ A mocks file is a JSON object of addresses and answers:
 - With `--mocks`, every request stays offline: an unmatched request is logged and
   delivered as `HOST_FAILED_NO_ANSWER`. Without `--mocks`, the computer's network is
   used.
+- A TCP exchange of `raw_tcp_send()` is mocked under its address,
+  `"tcp://192.168.1.61:5000": { "body": "..." }` or a `"file"` of bytes: its pieces come
+  with status 0 and no headers, whatever the mock's `status` or `content_type`; a
+  negative `status` is the failure it gets. `"request_body"` matches the bytes sent.
+  Without `--mocks` the exchange is made on the computer's network by the device's own
+  transport, `firmware/main/poller_tcp.c`, with the times the application gave.
 - An unreadable or invalid mocks file stops the simulator with a non-zero exit status.
 - Mocked redirects are delivered as final responses and are not followed.
 - Content-Length comes from the mock's headers, or is -1 when absent or outside

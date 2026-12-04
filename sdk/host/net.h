@@ -9,10 +9,11 @@
 
 #include "base.h"
 
-/* One piece of the answer to a poll or to http_send(). Perinkpheral OS does
- * not hold a complete response in memory.
+/* One piece of the answer to a poll, to http_send() or to raw_tcp_send().
+ * Perinkpheral OS does not hold a complete response in memory.
  *
- * request:     poll number in the manifest, or the tag of http_send().
+ * request:     poll number in the manifest, or the tag of http_send() or
+ *              raw_tcp_send().
  * data:        the piece, in the buffer returned by app_data_buffer().
  *              Valid until the handler returns.
  * flags:       HOST_DATA_FIRST on the first piece, HOST_DATA_LAST on the
@@ -23,7 +24,8 @@
  *              pieces. Piece boundaries are unspecified, even within a
  *              character or a document marker.
  * http_status: HTTP status, delivered with the first piece. With
- *              HOST_DATA_FAILED: a HOST_FAILED_* code.
+ *              HOST_DATA_FAILED: a HOST_FAILED_* code. 0 for the pieces
+ *              of a TCP exchange.
  *
  * Delivery can stop without HOST_DATA_LAST and without HOST_DATA_FAILED:
  * a receiving instance, on or off the screen, can be unloaded by a button
@@ -373,6 +375,94 @@ HOST_IMPORT(http_send,
             int32_t http_send(int32_t tag, int32_t method, const char *url, int32_t url_length,
                                  const char *headers, int32_t headers_length,
                                  const void *body, int32_t body_length));
+
+/* Queues one TCP exchange: connect, send `data`, deliver what the peer
+ * sends back, close. An application has no socket and no connection that
+ * outlives the exchange; a conversation is one exchange per step, or all
+ * its commands in one `data` when the peer accepts them in a row.
+ *
+ * address:   "tcp://host:port", printable ASCII, at most 511 bytes after
+ *            expansion. The port is required, 1..65535. No user
+ *            information, path, query or fragment. {{key}} is expanded as
+ *            in an http_send() URL; a url setting may stand as the whole
+ *            address ("{{node}}"). Plain TCP only: no TLS.
+ * Destination: only hosts listed under "hosts" in the manifest, with the
+ *            port named. A literal entry authorizes it only as
+ *            "name:port" with the same port; an entry without a port
+ *            authorizes no TCP destination. A url setting entry
+ *            authorizes it when the setting's value is "tcp://host:port"
+ *            with the same host and port; a setting holding an http or
+ *            https address authorizes no TCP destination, and a setting
+ *            holding a tcp address no HTTP destination.
+ * data:      0..HOST_TCP_DATA_MAX bytes, copied at queue time, sent as
+ *            they are. Not template-expanded.
+ * Answer:    delivered through app_on_data() in pieces of at most
+ *            HOST_DATA_CHUNK_MAX bytes, with `tag` as the request number
+ *            and http_status 0, on or off the screen, as for http_send().
+ *            Receiving starts when the last byte of `data` is sent and
+ *            ends, with HOST_DATA_LAST, at the first of:
+ *              - the peer closes the connection;
+ *              - no byte arrives for quiet_ms;
+ *              - listen_ms have passed since receiving started.
+ *            The time Perinkpheral OS takes to deliver a piece counts
+ *            for neither quiet_ms nor listen_ms, so an answer of many
+ *            pieces can take longer than listen_ms on the clock.
+ *            An exchange that received nothing is one call with length 0
+ *            and HOST_DATA_FIRST | HOST_DATA_LAST. HOST_DATA_LAST says
+ *            that Perinkpheral OS stopped listening, not that the peer
+ *            had finished: the application's protocol tells a whole
+ *            answer from a cut one. Bytes that arrive after the end are
+ *            dropped with the connection.
+ * quiet_ms:  HOST_TCP_QUIET_MIN_MS..listen_ms, or 0 to listen for the
+ *            whole of listen_ms. It also bounds the wait for the first
+ *            byte.
+ * listen_ms: HOST_TCP_QUIET_MIN_MS..HOST_TCP_LISTEN_MAX_MS. The radio is
+ *            on for the whole exchange: ask for no more than the peer
+ *            needs.
+ * tag:       as for http_send(), from the same numbers; the two calls
+ *            share HOST_HTTP_PENDING_MAX and the queue's 16 KB budget.
+ *
+ * Failures arrive as HOST_DATA_FAILED and discard earlier pieces:
+ * HOST_FAILED_NO_NETWORK; HOST_FAILED_NO_ANSWER when the name does not
+ * resolve, the connection is refused or is reset before the end;
+ * HOST_FAILED_TIMEOUT when connecting and sending take longer than
+ * HOST_TCP_CONNECT_MS, not counting the lookup of a name;
+ * HOST_FAILED_NOT_ALLOWED when the destination is
+ * no longer authorized at send time; HOST_FAILED_TOO_LARGE when more
+ * than HOST_TCP_ANSWER_MAX bytes arrive; HOST_FAILED_NO_MEMORY. An answer
+ * that no instance received to its end is delivered to a new instance
+ * as HOST_FAILED_NO_ANSWER, as for http_send().
+ *
+ * An exchange is never repeated by Perinkpheral OS: the peer may have
+ * acted on `data` although the answer was lost. Recovery asks the
+ * application's automatic polls again as after a failed http_send().
+ * The connection is never kept or reused, and a kept HTTP connection is
+ * closed first.
+ *
+ * Inside app_on_data() for an exchange, answer_info() gives status 0 or
+ * the failure code, length -1 and empty strings; answer_header() returns
+ * HOST_ERR_NOT_FOUND; answer_item() returns -1. The answer is always raw:
+ * neither app_on_picked() nor app_on_document() is called for it.
+ *
+ * Returns HOST_OK; HOST_ERR_ARGUMENT for a malformed address, a
+ * destination outside the manifest hosts, an unset {{key}} or values
+ * outside the limits, with no callback; HOST_ERR_NO_SPACE as
+ * http_send(). */
+#define HOST_TCP_DATA_MAX      512
+#define HOST_TCP_ANSWER_MAX    (64 * 1024)
+#define HOST_TCP_QUIET_MIN_MS  50
+#define HOST_TCP_LISTEN_MAX_MS 10000
+#define HOST_TCP_CONNECT_MS    10000
+#define HOST_SINCE_raw_tcp_send "0.3.0"
+#define HOST_SINCE_HOST_TCP_DATA_MAX "0.3.0"
+#define HOST_SINCE_HOST_TCP_ANSWER_MAX "0.3.0"
+#define HOST_SINCE_HOST_TCP_QUIET_MIN_MS "0.3.0"
+#define HOST_SINCE_HOST_TCP_LISTEN_MAX_MS "0.3.0"
+#define HOST_SINCE_HOST_TCP_CONNECT_MS "0.3.0"
+HOST_IMPORT(raw_tcp_send,
+            int32_t raw_tcp_send(int32_t tag, const char *address, int32_t address_length,
+                                 const void *data, int32_t data_length,
+                                 int32_t quiet_ms, int32_t listen_ms));
 
 /* Overrides the interval of poll number `poll`, in seconds, kept across
  * restarts and updates. Positive values must be 10..86400; anything else

@@ -1138,9 +1138,10 @@ static int32_t auth_set(const char *app, const char *key, const void *value, int
     }
     return HOST_OK;
 }
+/* The firmware of the newest call the probe makes: an older one does not start it. */
 static const char *current_firmware(void)
 {
-    return HOST_ABI_3_FIRMWARE_FIRST;
+    return HOST_SINCE_raw_tcp_send;
 }
 static void test_headers_across_background_unloads(void)
 {

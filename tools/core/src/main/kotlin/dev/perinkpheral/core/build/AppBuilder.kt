@@ -510,6 +510,7 @@ class AppBuilder(private val sdk: Sdk, private val wasiSdk: File, private val sa
             "alarm_set_at" to "app_on_alarm",
             "alarm_set_every" to "app_on_alarm",
             "http_send" to "app_on_data",
+            "raw_tcp_send" to "app_on_data",
         )
     }
 }

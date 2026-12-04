@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-/* Raw requests (http_send) waiting for the network, which runs one at a time. Each application has
+/* Raw requests (http_send) and TCP exchanges (raw_tcp_send) waiting for the network, which runs one at a time. Each application has
  * at most HOST_HTTP_PENDING_MAX waiting. A request is one allocation of its own size; all together
  * take at most REQUEST_QUEUE_BYTES_MAX (a request is a URL and a few headers, 100-200 bytes; a body
  * is rare). Applications take turns: the next request is the oldest of an application other than
@@ -32,6 +32,10 @@ typedef struct {
     char     app_name[APP_NAME_MAX + 1];
     int      number; /* what the answer is delivered under: the application's tag */
     uint32_t order;  /* the oldest goes first */
+    /* Of a TCP exchange; 0 for an HTTP request. They lie where the device's build pads the
+     * record before the 64-bit time, so a request takes no more of the queue than it did. */
+    uint16_t quiet_ms;
+    uint16_t listen_ms;
     int64_t  queued_ms;
     int      method;
     int      header_count;
@@ -60,6 +64,13 @@ request_queue_result_t request_queue_add(request_queue_t *queue, int app, const 
                                          int method, const char *url, const app_header_t *headers,
                                          int header_count, const uint8_t *body, int body_length,
                                          int64_t now_ms);
+
+/* A TCP exchange (raw_tcp_send): its method is APP_REQUEST_TCP, its address stands where the URL
+ * does and its bytes where the body does. It waits and takes turns as any request. */
+request_queue_result_t request_queue_add_exchange(request_queue_t *queue, int app, const char *app_name,
+                                                  int number, const char *address, const uint8_t *data,
+                                                  int data_length, int quiet_ms, int listen_ms,
+                                                  int64_t now_ms);
 
 /* An id reused by another package name never inherits queued credentials. */
 bool request_queue_is_owned_by(const queued_request_t *request, int app, const char *app_name);

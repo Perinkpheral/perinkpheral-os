@@ -214,9 +214,19 @@ static bool fake_poll_now(const char *app_name, int poll)
 
 static char    asked_request[2048]; /* every field at its longest: gcc checks it may be cut */
 static int     asked_tag;
+static char    asked_exchange[256];
+static int     asked_exchanges;
 static int32_t fake_http_request(const char *app_name, const app_request_t *request)
 {
     (void)app_name;
+    if (request->method == APP_REQUEST_TCP) {
+        asked_exchanges++;
+        snprintf(asked_exchange, sizeof asked_exchange, "%d %s|%d|%d:%02x|%d,%d", request->tag, request->url,
+                 request->header_count, (int)request->body_length,
+                 request->body_length > 0 ? request->body[0] : 0, (int)request->quiet_ms,
+                 (int)request->listen_ms);
+        return HOST_OK;
+    }
     asked_tag = request->tag;
     snprintf(asked_request, sizeof asked_request, "%d %s|%d:%s=%s,%s=%s|%.*s", request->method, request->url,
              request->header_count, request->header_count > 0 ? request->headers[0].name : "",
@@ -805,6 +815,7 @@ static json_pick_t *picked_values(void)
 
 static void test_values(void)
 {
+    asked_exchanges = 0;
     app_t *app = load_probe();
     app_values(app, 3, 200, picked_values());
     CHECK(app_take_redraw_request(app));
@@ -827,6 +838,10 @@ static void test_values(void)
             asked_request,
             "1 https://api.example.com/do?x={{token}}|2:Accept=application/json,X-Token={{token}}|{\"a\":1}");
         CHECK(asked_tag == HOST_REQUEST_LAST);
+        /* a TCP exchange: the address as written, the bytes, both times; the last one accepted
+         * had nothing to send and no silence */
+        CHECK(gfx_get(&surface, 22, ROW_VALUES) && asked_exchanges == 2);
+        CHECK_STR(asked_exchange, "24 tcp://{{node}}|0|0:00|0,10000");
     } else {
         /* Tag 256 is accepted, so the probe check that expects a refusal leaves its pixel clear. */
         CHECK(!gfx_get(&surface, 18, ROW_VALUES));

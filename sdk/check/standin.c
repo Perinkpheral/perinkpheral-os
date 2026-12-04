@@ -75,6 +75,7 @@ static uint32_t next_boot_id(uint32_t previous)
 }
 
 static int32_t           pending_method = -1;
+static bool              pending_exchange;
 static document_reader_t doc_reader;
 static uint8_t          *doc_buffer;
 static int               doc_capacity;
@@ -102,6 +103,7 @@ void standin_reset(void)
     standin_t *host = standin();
     reset_document();
     pending_method = -1;
+    pending_exchange = false;
     session_refusal = HOST_OK;
     session_refused = 0;
     uint32_t boot_id = next_boot_id(host->boot_id);
@@ -1569,6 +1571,9 @@ int32_t http_send(int32_t tag, int32_t method, const char *url, int32_t url_leng
     if (!standin_url_allowed(filled)) {
         return refused_request(HOST_ERR_ARGUMENT, "a host the manifest's \"hosts\" does not list");
     }
+    if (standin_has_tcp_scheme(filled)) {
+        return refused_request(HOST_ERR_ARGUMENT, "a TCP address, which only raw_tcp_send() takes");
+    }
     if (host->monitor_backoff && host->uptime_ms < host->retry_until_ms) {
         host->early_requests++;
     }
@@ -1601,6 +1606,77 @@ int32_t http_send(int32_t tag, int32_t method, const char *url, int32_t url_leng
     request->headers_length = headers_length;
     copy(request->body, body, (size_t)body_length);
     request->body_length = body_length;
+    return HOST_OK;
+}
+
+/* A TCP exchange waits in the same queue as a request: its address where the URL is, its bytes
+ * where the body is, and the method STANDIN_METHOD_TCP. As app_api_data.c and poller.c take it. */
+int32_t raw_tcp_send(int32_t tag, const char *address, int32_t address_length, const void *data,
+                     int32_t data_length, int32_t quiet_ms, int32_t listen_ms)
+{
+    if (address != NULL && address_length > 0) {
+        address_length = (int32_t)strnlen(address, (size_t)address_length);
+    }
+    standin_t *host = standin();
+    if (tag < HOST_REQUEST_FIRST || tag > HOST_REQUEST_LAST || address == NULL || address_length < 1 ||
+        address_length >= STANDIN_URL_BYTES || data_length < 0 || data_length > HOST_TCP_DATA_MAX ||
+        (data == NULL && data_length > 0) || listen_ms < HOST_TCP_QUIET_MIN_MS ||
+        listen_ms > HOST_TCP_LISTEN_MAX_MS ||
+        (quiet_ms != 0 && (quiet_ms < HOST_TCP_QUIET_MIN_MS || quiet_ms > listen_ms))) {
+        return refused_request(HOST_ERR_ARGUMENT, "a tag, a length or a time raw_tcp_send() does not take");
+    }
+    for (int32_t at = 0; at < address_length; at++) {
+        if (address[at] < ' ' || address[at] > '~') {
+            return refused_request(HOST_ERR_ARGUMENT,
+                                   "a character that is not printable ASCII in the address");
+        }
+    }
+    char written[STANDIN_URL_BYTES], filled[STANDIN_URL_BYTES];
+    copy(written, address, (size_t)address_length);
+    written[address_length] = '\0';
+    for (const char *open = strstr(written, "{{"); open != NULL; open = strstr(open + 2, "{{")) {
+        const char *close = strstr(open + 2, "}}");
+        if (close == NULL || close == open + 2 || close - (open + 2) > HOST_KV_KEY_MAX) {
+            return refused_request(HOST_ERR_ARGUMENT, "a {{ in the address with no key and }} after it");
+        }
+        open = close;
+    }
+    if (!standin_fill_url(written, filled, sizeof filled)) {
+        return HOST_ERR_ARGUMENT; /* a value it needs is not set: the user's to do, no fault */
+    }
+    if (filled[0] == '\0') {
+        return HOST_ERR_ARGUMENT; /* the address is a setting saved empty: the user's to do */
+    }
+    if (!standin_is_tcp_address(filled)) {
+        return refused_request(HOST_ERR_ARGUMENT, "an address that is not \"tcp://host:port\"");
+    }
+    if (!standin_url_allowed(filled)) {
+        return refused_request(HOST_ERR_ARGUMENT, "a host and port the manifest's \"hosts\" does not list");
+    }
+    host->sends++;
+    if (host->refuse_requests != HOST_OK) {
+        host->refused_requests++;
+        return host->refuse_requests;
+    }
+    int32_t bytes = request_bytes(filled, NULL, 0, data_length);
+    if (host->request_count >= HOST_HTTP_PENDING_MAX || queued_bytes() + bytes > REQUEST_QUEUE_BYTES) {
+        if (host->handler_requests + 1 > HOST_HTTP_PENDING_MAX ||
+            host->handler_request_bytes + bytes > REQUEST_QUEUE_BYTES) {
+            return refused_request(HOST_ERR_NO_SPACE,
+                                   "one handler asks more than the device's queue takes - 16 "
+                                   "requests, and 16 KB of them with their addresses, headers and bodies");
+        }
+        return HOST_ERR_NO_SPACE;
+    }
+    host->handler_requests++;
+    host->handler_request_bytes += bytes;
+    standin_request_t *request = &host->requests[host->request_count++];
+    memset(request, 0, sizeof *request);
+    request->tag = tag;
+    request->method = STANDIN_METHOD_TCP;
+    copy(request->url, filled, strlen(filled));
+    copy(request->body, data, (size_t)data_length);
+    request->body_length = data_length;
     return HOST_OK;
 }
 
@@ -1887,6 +1963,40 @@ static bool host_in_url(const char *url, host_t *host)
     return host->name_length > 0;
 }
 
+/* As app_manifest_hosts.c reads a TCP address: "tcp://name:port" and nothing more. */
+static bool host_in_tcp_address(const char *address, host_t *host)
+{
+    if (strncmp(address, "tcp://", 6) != 0) {
+        return false;
+    }
+    const char *text = address + 6;
+    if (*text == '\0' || strpbrk(text, "/?#@") != NULL) {
+        return false;
+    }
+    *host = host_of(text, strlen(text));
+    return host->port > 0 && host->name_length > 0;
+}
+
+bool standin_is_tcp_address(const char *address)
+{
+    host_t host;
+    return host_in_tcp_address(address, &host);
+}
+
+/* As the firmware's app_manifest_has_tcp_scheme(): whole address or not, in any case of letters. */
+bool standin_has_tcp_scheme(const char *address)
+{
+    static const char SCHEME[] = "tcp://";
+    for (size_t at = 0; at < sizeof SCHEME - 1; at++) {
+        char letter = address[at];
+        letter = letter >= 'A' && letter <= 'Z' ? (char)(letter + 32) : letter;
+        if (letter != SCHEME[at]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* Host names are the same in any case. */
 static bool is_same_name(const host_t *host, const host_t *other)
 {
@@ -1909,7 +2019,9 @@ static bool is_same_name(const host_t *host, const host_t *other)
 bool standin_url_allowed(const char *url)
 {
     host_t host;
-    if (!host_in_url(url, &host)) {
+    /* A TCP address needs its port named by the entry, and a setting of its own scheme. */
+    bool is_tcp = host_in_tcp_address(url, &host);
+    if (!is_tcp && !host_in_url(url, &host)) {
         return false;
     }
     for (int32_t index = 0; index < standin_subject.host_count; index++) {
@@ -1925,13 +2037,15 @@ bool standin_url_allowed(const char *url)
                 continue;
             }
             server[length] = '\0';
-            if (host_in_url(server, &named) && is_same_name(&named, &host) && named.port == host.port) {
+            bool is_named = is_tcp ? host_in_tcp_address(server, &named) : host_in_url(server, &named);
+            if (is_named && is_same_name(&named, &host) && named.port == host.port) {
                 return true;
             }
             continue;
         }
         named = host_of(entry, strlen(entry));
-        bool is_same_port = named.port == 0 ? host.port == 80 || host.port == 443 : named.port == host.port;
+        bool is_same_port = named.port == 0 ? !is_tcp && (host.port == 80 || host.port == 443)
+                                            : named.port == host.port;
         if (is_same_name(&named, &host) && is_same_port) {
             return true;
         }
@@ -3440,6 +3554,11 @@ void standin_answer_method(int32_t method)
     pending_method = method;
 }
 
+void standin_answer_exchange(void)
+{
+    pending_exchange = true;
+}
+
 static bool prepare_method(int32_t request)
 {
     int32_t method = pending_method;
@@ -3474,6 +3593,10 @@ void standin_data(int32_t request, int32_t item, int32_t status, const void *bod
     standin_t *host = standin();
     prepare_answer(status, request);
     bool head = prepare_method(request);
+    /* The answer of a TCP exchange is bytes, whatever format the manifest names. */
+    bool is_exchange = pending_exchange;
+    pending_exchange = false;
+    response_headers.raw_only = is_exchange;
     if (head) {
         length = 0;
         ending = STANDIN_WHOLE;
@@ -3502,9 +3625,11 @@ void standin_data(int32_t request, int32_t item, int32_t status, const void *bod
     extern uint8_t *app_data_buffer(void);
     uint8_t        *buffer = app_data_buffer();
     int32_t         at = 0;
-    bool            too_large = given > HOST_ANSWER_PIECES_MAX;
+    /* An exchange has its own, smaller limit. */
+    int32_t answer_max = is_exchange ? HOST_TCP_ANSWER_MAX : HOST_ANSWER_PIECES_MAX;
+    bool    too_large = given > answer_max;
     if (too_large) {
-        given = HOST_ANSWER_PIECES_MAX;
+        given = answer_max;
     }
     do {
         int32_t taken = given - at < piece ? given - at : piece;
@@ -3519,6 +3644,7 @@ void standin_data(int32_t request, int32_t item, int32_t status, const void *bod
     if (ending == STANDIN_FAILED || too_large) {
         failure = too_large ? HOST_FAILED_TOO_LARGE : failure;
         prepare_answer(failure, request);
+        response_headers.raw_only = is_exchange;
         deliver_piece(request, NULL, NULL, 0, HOST_DATA_FAILED, failure, head);
     }
     host->is_delivering = false;

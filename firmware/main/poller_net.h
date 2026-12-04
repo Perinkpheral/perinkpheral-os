@@ -61,18 +61,22 @@ void poller_net_poll_not_made(const char *app_name, int poll_number, int why);
 /* A request of the application's own, answered under `number`. */
 typedef struct {
     int                 number;
-    int                 method; /* a HOST_HTTP_* */
+    int                 method; /* a HOST_HTTP_*, or APP_REQUEST_TCP */
     const char         *url;
     const app_header_t *headers;
     int                 header_count;
     const uint8_t      *body;
     int                 body_length;
+    /* APP_REQUEST_TCP: `url` is the address and `body` the bytes to send. */
+    int quiet_ms;
+    int listen_ms;
 } poller_ask_t;
 
 void poller_net_request(const char *app_name, const poller_ask_t *ask);
 
 /* The request under `number` was not made: `why` is a HOST_FAILED_*. */
-void poller_net_report_failure(const char *app_name, int number, int why);
+/* `is_exchange`: the request was a TCP exchange, whose failure is never a document's. */
+void poller_net_report_failure(const char *app_name, int number, int why, bool is_exchange);
 
 /* A file for the host itself: `take` receives it in pieces. Returns true when it came
  * whole. `http_status` is 0 when the server was not reached, or

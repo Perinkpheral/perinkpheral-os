@@ -817,8 +817,8 @@ hosts
 up to 4, each up to 63 bytes
 до 4, каждый до 63 байт
 
-Destinations allowed for <code>http_send()</code>: a name, a name with a port, or <code>{{key}}</code> of a <code>url</code> or <code>link</code> setting. Host names are case-insensitive. A name without a port permits ports 80 and 443 only. An explicit port, or a <code>url</code>/<code>link</code> setting entry, permits the corresponding exact port. Required only for requests from code; polls are exempt
-Разрешённые адреса для <code>http_send()</code>: имя, имя с портом или <code>{{key}}</code> настройки <code>url</code> либо <code>link</code>. Имена хостов сравниваются без учёта регистра. Имя без порта разрешает только порты 80 и 443. Явный порт или запись настройки <code>url</code>/<code>link</code> разрешает соответствующий точный порт. Требуется только для запросов из кода; на опросы ограничение не распространяется
+Destinations allowed for <code>http_send()</code>: a name, a name with a port, or <code>{{key}}</code> of a <code>url</code> or <code>link</code> setting. Host names are case-insensitive. A name without a port permits ports 80 and 443 only. An explicit port, or a <code>url</code>/<code>link</code> setting entry, permits the corresponding exact port. Required only for requests from code; polls are exempt. A TCP destination of <code>raw_tcp_send()</code> needs its port named: a name with a port, or a <code>url</code> setting that holds a TCP address
+Разрешённые адреса для <code>http_send()</code>: имя, имя с портом или <code>{{key}}</code> настройки <code>url</code> либо <code>link</code>. Имена хостов сравниваются без учёта регистра. Имя без порта разрешает только порты 80 и 443. Явный порт или запись настройки <code>url</code>/<code>link</code> разрешает соответствующий точный порт. Требуется только для запросов из кода; на опросы ограничение не распространяется. Адресу TCP для <code>raw_tcp_send()</code> нужен названный порт: имя с портом или настройка <code>url</code>, в которой записан адрес TCP
 
 up to 8
 до 8
@@ -1057,8 +1057,8 @@ The place name. The page also fills the two <code>number</code> settings named i
 Address of the user's server
 Адрес сервера пользователя
 
-Scheme, host and optional port: <code>http://192.168.1.10:8123</code>
-Схема, хост и необязательный порт: <code>http://192.168.1.10:8123</code>
+Scheme, host and optional port: <code>http://192.168.1.10:8123</code>. For a device reached with <code>raw_tcp_send()</code>, a TCP address with its port: <code>tcp://192.168.1.61:5000</code>
+Схема, хост и необязательный порт: <code>http://192.168.1.10:8123</code>. Для устройства, с которым работает <code>raw_tcp_send()</code>, адрес TCP с портом: <code>tcp://192.168.1.61:5000</code>
 
 link
 =
@@ -2097,6 +2097,54 @@ For http_send(), URL substitution and the initial host check happen before queui
 
 The limit of 16 waiting requests is per application, with no reserved slots. All queued requests share 16 KB for queue records, URLs, headers and bodies, so HOST_ERR_NO_SPACE can come before sixteen are waiting. A header name of a request from code is at most 31 bytes, its value at most 255 bytes.
 Лимит в 16 ожидающих запросов действует на каждое приложение, без зарезервированных мест. Все запросы в очереди делят 16 КБ на записи очереди, URL, заголовки и тела, поэтому HOST_ERR_NO_SPACE может прийти и раньше, чем запросов станет шестнадцать. Имя заголовка запроса из кода — до 31 байта, значение — до 255 байт.
+
+TCP exchanges
+Обмены по TCP
+
+A device on the local network that speaks its own protocol over TCP, without HTTP, is reached with <code>raw_tcp_send()</code>. One call is one exchange: Perinkpheral OS connects, sends the bytes, delivers what comes back to <code>app_on_data()</code> and closes the connection. An application has no socket and no connection that stays open.
+С устройством в локальной сети, которое говорит по своему протоколу поверх TCP, без HTTP, работает <code>raw_tcp_send()</code>. Один вызов — один обмен: Perinkpheral OS подключается, отправляет байты, передаёт пришедшее в ответ в <code>app_on_data()</code> и закрывает соединение. У приложения нет сокета и нет соединения, которое остаётся открытым.
+
+The address is <code>tcp://host:port</code>; the port is required. It must be listed in the manifest's <code>hosts</code> with its port: a literal <code>"192.168.1.61:5000"</code>, or <code>{{key}}</code> of a <code>url</code> setting whose value is a TCP address. A setting that holds an <code>http</code> or <code>https</code> address permits no TCP destination. There is no TLS.
+Адрес — <code>tcp://host:port</code>; порт обязателен. Он должен быть указан в <code>hosts</code> манифеста вместе с портом: буквально <code>"192.168.1.61:5000"</code> или как <code>{{key}}</code> настройки <code>url</code>, значение которой — адрес TCP. Настройка с адресом <code>http</code> или <code>https</code> не разрешает ни одного адреса TCP. TLS нет.
+
+Up to 512 bytes are sent as they are. The answer arrives in pieces of up to 1024 bytes with the call's tag and status 0, and may total 64 KB.
+Отправляется до 512 байт как есть. Ответ приходит кусками до 1024 байт с тегом вызова и статусом 0, всего не более 64 КБ.
+
+The answer ends, with <code>HOST_DATA_LAST</code>, when the peer closes the connection, when no byte arrives for <code>quiet_ms</code>, or when <code>listen_ms</code> have passed, whichever comes first. <code>quiet_ms</code> is 50 to <code>listen_ms</code>, or 0 to listen for the whole of <code>listen_ms</code>; <code>listen_ms</code> is 50 to 10000. An exchange that received nothing is one empty piece that is both first and last. The time a piece takes to be delivered to the application counts for neither limit, so an answer of several pieces can take longer than <code>listen_ms</code>.
+Ответ заканчивается с <code>HOST_DATA_LAST</code>, когда узел закрывает соединение, когда за <code>quiet_ms</code> не пришло ни байта или когда истекло <code>listen_ms</code> — что наступит раньше. <code>quiet_ms</code> — от 50 до <code>listen_ms</code>, или 0, чтобы слушать все <code>listen_ms</code>; <code>listen_ms</code> — от 50 до 10000. Обмен, в котором ничего не пришло, — один пустой кусок, одновременно первый и последний. Время доставки куска приложению не входит ни в один из пределов, поэтому ответ из нескольких кусков может занять больше <code>listen_ms</code>.
+
+<code>HOST_DATA_LAST</code> means that Perinkpheral OS stopped listening, not that the peer had finished. Check the answer by the rules of the protocol: frame lengths, a count of expected answers.
+<code>HOST_DATA_LAST</code> означает, что Perinkpheral OS перестала слушать, а не что узел закончил. Проверяйте ответ по правилам протокола: длины кадров, число ожидаемых ответов.
+
+An exchange is never repeated by Perinkpheral OS, because the peer may already have acted on the bytes. A protocol with several steps sends all its commands in one exchange when the peer accepts them in a row, or one exchange per step.
+Perinkpheral OS никогда не повторяет обмен: узел мог уже выполнить команду. Протокол из нескольких шагов отправляет все команды одним обменом, если узел принимает их подряд, или делает по обмену на шаг.
+
+The radio stays on for the whole exchange. Ask for the shortest <code>quiet_ms</code> and <code>listen_ms</code> that the peer answers within, and start periodic exchanges from a refresh poll.
+Радио включено на всё время обмена. Задавайте наименьшие <code>quiet_ms</code> и <code>listen_ms</code>, за которые узел успевает ответить, и запускайте периодические обмены из опроса-обновления.
+
+The answer is always raw: <code>app_on_document()</code> and <code>app_on_picked()</code> are not called, and <code>answer_info()</code> has no length or headers. Failures arrive as for <code>http_send()</code>; a connection that is refused or reset is <code>HOST_FAILED_NO_ANSWER</code>, one that does not open within 10 seconds <code>HOST_FAILED_TIMEOUT</code>.
+Ответ всегда сырой: <code>app_on_document()</code> и <code>app_on_picked()</code> не вызываются, а в <code>answer_info()</code> нет длины и заголовков. Сбои приходят так же, как для <code>http_send()</code>; отклонённое или сброшенное соединение — <code>HOST_FAILED_NO_ANSWER</code>, не открывшееся за 10 секунд — <code>HOST_FAILED_TIMEOUT</code>.
+
+Exchanges share the queue, the tags and the limit of 16 waiting requests with <code>http_send()</code>. The call needs firmware 0.3.0; the build sets that minimum.
+Обмены делят с <code>http_send()</code> очередь, теги и лимит в 16 ожидающих запросов. Вызову нужна прошивка 0.3.0; сборка сама ставит этот минимум.
+
+TCP exchange: bytes sent / answer
+Обмен по TCP: отправка / ответ
+
+512 bytes / 64 KB
+512 байт / 64 КБ
+
+One connection for one exchange; listening for at most 10 seconds
+Одно соединение на один обмен; приём не дольше 10 секунд
+
+Queues one TCP exchange with <code>tcp://host:port</code>: connect, send up to 512 bytes, deliver the answer to <code>app_on_data()</code> with status 0, close. The answer ends when the peer closes, after <code>quiet_ms</code> of silence (0: not used) or after <code>listen_ms</code>. Shares tags and the waiting limit with <code>http_send()</code>. Firmware 0.3.0
+Ставит в очередь один обмен по TCP с <code>tcp://host:port</code>: подключиться, отправить до 512 байт, передать ответ в <code>app_on_data()</code> со статусом 0, закрыть. Ответ заканчивается, когда узел закрывает соединение, после <code>quiet_ms</code> тишины (0: не используется) или через <code>listen_ms</code>. Теги и лимит ожидающих общие с <code>http_send()</code>. Прошивка 0.3.0
+
+a url setting: tcp://192.168.1.61:5000
+настройка url: tcp://192.168.1.61:5000
+
+raw_tcp_send(tag, address, address_length, data, data_length, quiet_ms, listen_ms)
+=
 
 Certificate authorities of the application
 Центры сертификации приложения
