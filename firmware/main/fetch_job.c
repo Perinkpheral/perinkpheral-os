@@ -49,6 +49,7 @@ bool run_fetch_job(void)
         poller_task_rest();
         return true;
     }
+    poller_net_close_connection();
     /* Looking while waiting is not a refusal: that is counted once, below. */
     bool has_space = online && memory_peek(MEMORY_FOR_A_SESSION);
     if (online && !has_space) {

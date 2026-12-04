@@ -38,16 +38,19 @@ The poller schedules a recheck for the remaining linger before sleeping.
 Expiry frees the kept connection on the owning task.
 Wi-Fi loss, application-list reloads and settings changes invalidate its generation and wake the task.
 An active request with an invalidated generation cannot retain its connection.
-Catalog and firmware fetches free it before creating their client.
+Catalog and firmware fetches free it before their memory admission check.
 The poller frees it before releasing its radio hold.
 A failed memory admission check frees it before checking available memory again.
 The linger never holds the radio on by itself.
 
-A reused connection that fails before any response byte is received gets one fresh attempt.
+A reused connection gets one fresh attempt if it fails before the client reports any header or data
+and nothing has been delivered to the application.
+`HTTP_EVENT_ON_HEADER` or `HTTP_EVENT_ON_DATA` prevents this retry.
+Only a GET without a body is reused, so repeating it is harmless.
+A status line or partial header alone does not prevent the retry.
 Both attempts share the original request deadline.
-A status-line byte, a partial header, a complete header or a body byte prevents this retry.
+The retry requires online Wi-Fi, an unchanged generation and an unexpired deadline.
 Delivery occurs only after the attempt to be delivered is chosen.
-A request body is never replayed by this mechanism.
 
 The request watchdog watches the actual socket before request headers are sent.
 The connected event registers fresh sockets.
@@ -84,12 +87,6 @@ has these relevant behaviors:
 - Request-header write failure closes the client internally after dispatching the disconnected event.
 - Header events are dispatched only for completed header fields; status lines and partial headers are invisible to that callback.
 - `fetch_headers()` can receive bytes and subsequently return EAGAIN, so that result alone does not prove an unanswered request.
-
-A linker wrapper around public `esp_transport_read()` records positive reads for the watched socket.
-The wrapper observes decrypted bytes before the HTTP parser can discard partial input.
-Every other transport read passes through unchanged.
-The linked firmware resolves HTTP-client reads to this wrapper.
-No ESP-IDF source is modified.
 
 ## Memory estimate
 
@@ -137,7 +134,7 @@ The firmware keeps the trust container until client cleanup.
 
 The new connection bookkeeping occupies 561 bytes of static storage before linker padding:
 552 bytes for the kept-client record, a 4-byte generation, a 4-byte Host-header pointer
-and a 1-byte response-started flag.
+and a 1-byte response-reported flag.
 The Host-header copy adds its string length plus a terminator to the retained heap.
 The request record adds one Boolean flag.
 Cleanup releases the client, its TLS state and the copied Host header.
@@ -151,7 +148,7 @@ A connection pool violates the limit of one TLS connection and retains more memo
 ## Consequences and validation
 
 Host tests cover the pure retention conditions, application/method/origin comparisons,
-linger, invalidation, delivery completion, stale-socket retry, partial-response refusal,
+linger, invalidation, delivery completion, stale-socket retry, reported-response refusal,
 request-state replacement, watchdog registration and fetch/radio cleanup.
 Builds and host tests do not establish hardware acceptance.
 Device validation must compare fresh and kept handshake timings and count server connections.

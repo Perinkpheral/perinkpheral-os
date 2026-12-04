@@ -6,13 +6,17 @@
 #include <stddef.h>
 
 typedef int esp_err_t;
-#define ESP_OK                  0
-#define ESP_FAIL                (-1)
-#define ESP_ERR_NO_MEM          0x101
-#define ESP_ERR_NOT_FOUND       0x105
-#define ESP_ERR_TIMEOUT         0x107
-#define ESP_ERR_HTTP_EAGAIN     0x7007
-#define ESP_ERROR_CHECK(result) assert((result) == ESP_OK)
+#define ESP_OK                          0
+#define ESP_FAIL                        (-1)
+#define ESP_ERR_INVALID_ARG             0x102
+#define ESP_ERR_INVALID_STATE           0x103
+#define ESP_ERR_HTTP_REDIRECT_DOWNGRADE 0x700D
+#define ESP_ERR_HTTP_WRITE_DATA         0x7003
+#define ESP_ERR_NO_MEM                  0x101
+#define ESP_ERR_NOT_FOUND               0x105
+#define ESP_ERR_TIMEOUT                 0x107
+#define ESP_ERR_HTTP_EAGAIN             0x7007
+#define ESP_ERROR_CHECK(result)         assert((result) == ESP_OK)
 const char *esp_err_to_name(esp_err_t error);
 
 typedef void *esp_http_client_handle_t;
@@ -26,14 +30,18 @@ typedef enum {
     HTTP_METHOD_PROPFIND,
     HTTP_METHOD_REPORT
 } esp_http_client_method_t;
-#define HTTP_EVENT_ON_HEADER    1
-#define HTTP_EVENT_ON_CONNECTED 2
-#define HTTP_EVENT_DISCONNECTED 3
+#define HTTP_EVENT_ON_HEADER    3
+#define HTTP_EVENT_ON_CONNECTED 1
+#define HTTP_EVENT_DISCONNECTED 6
 #define HTTP_EVENT_ON_DATA      4
+#define HTTP_EVENT_ERROR        0
+#define HTTP_EVENT_HEADERS_SENT 2
 typedef struct {
     void                    *user_data;
     esp_http_client_handle_t client;
     int                      event_id;
+    void                    *data;
+    int                      data_len;
     char                    *header_key;
     char                    *header_value;
 } esp_http_client_event_t;

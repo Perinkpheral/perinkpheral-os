@@ -16,7 +16,6 @@
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "esp_transport.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "lwip/sockets.h"
@@ -108,25 +107,8 @@ static void stop_watchdog(void)
     esp_timer_stop(s_cut.timer);
 }
 
-/* Header events omit partial headers and the status line. Observe decrypted transport
- * reads so a stale-connection retry never repeats a request after any response byte.
- * The linker wrapper passes every other transport through unchanged. */
-static bool s_response_started;
-int __real_esp_transport_read(esp_transport_handle_t transport, char *buffer, int length, int timeout_ms);
-int __wrap_esp_transport_read(esp_transport_handle_t transport, char *buffer, int length, int timeout_ms)
-{
-    bool watched = false;
-    if (s_cut.lock != NULL) {
-        xSemaphoreTake(s_cut.lock, portMAX_DELAY);
-        watched = s_cut.socket >= 0 && s_cut.socket == esp_transport_get_socket(transport);
-        xSemaphoreGive(s_cut.lock);
-    }
-    int count = __real_esp_transport_read(transport, buffer, length, timeout_ms);
-    if (watched && count > 0) {
-        s_response_started = true;
-    }
-    return count;
-}
+/* Only completed headers or data reported by the client prevent a GET retry. */
+static bool s_response_reported;
 
 static bool is_late(void)
 {
@@ -174,7 +156,7 @@ static esp_err_t on_http_event(esp_http_client_event_t *event)
     }
     host_answer_info_t *response = &request->response;
     if (event->event_id == HTTP_EVENT_ON_HEADER || event->event_id == HTTP_EVENT_ON_DATA) {
-        s_response_started = true;
+        s_response_reported = true;
     }
     if (event->event_id == HTTP_EVENT_ON_HEADER) {
         if (!request->response_time_captured) {
@@ -563,7 +545,7 @@ void poller_session_perform(request_t *request, const char *app_name, int number
         body = (const uint8_t *)request->poll.body;
         body_length = (int)strlen(request->poll.body);
     }
-    s_response_started = false;
+    s_response_reported = false;
     /* Reused clients emit no ON_CONNECTED; watch before open() sends the headers. */
     if (reused) {
         watch_socket(client);
@@ -581,9 +563,10 @@ void poller_session_perform(request_t *request, const char *app_name, int number
         err = headers_or_why_not(client, request);
         http_status = esp_http_client_get_status_code(client);
     }
-    if (reused && body_length == 0 && (err != ESP_OK || http_status <= 0) && !s_response_started &&
+    if (reused && body_length == 0 && (err != ESP_OK || http_status <= 0) && !s_response_reported &&
         !is_late() && wifi_is_online() && generation == atomic_load(&s_connection_generation)) {
-        /* Nothing was received or delivered. A fresh handle removes the stale socket
+        /* No header or data was reported and nothing was delivered. Repeating this
+         * bodyless GET is harmless. A fresh handle removes the stale socket
          * and all parser/error state; both attempts share the original deadline. */
         retried = true;
         int64_t by_ms = s_cut.by_ms;

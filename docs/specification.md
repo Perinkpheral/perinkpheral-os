@@ -170,13 +170,16 @@ They are written with the **system API**, the `sys_*` part of `sdk/host_api.h` (
   A request with a body never reuses or retains a connection.
   Any other request closes and frees the kept connection before opening another.
   A poller recheck wakes the task when the linger expires.
-  Catalog and firmware downloads close the kept connection before creating their own client.
+  Catalog and firmware downloads close the kept connection before their memory admission check.
   Wi-Fi loss, application-list reloads and application-settings changes invalidate the kept connection and wake its owning task.
   An invalidation during a request prevents retention of its connection.
   The poller closes the kept connection before releasing its radio hold.
   A failed memory admission check releases the kept connection before checking again.
-  A reused connection that fails before any response byte arrives is retried once with a fresh client within the same request deadline.
-  A received status-line, header or body byte prevents this retry.
+  A reused connection that fails before the client reports any header or data and before application delivery is retried once with a fresh client within the same request deadline.
+  `HTTP_EVENT_ON_HEADER` or `HTTP_EVENT_ON_DATA` prevents this retry.
+  Only a GET without a body is reused, so repeating it is harmless.
+  A status line or partial header alone does not prevent the retry.
+  The retry requires online Wi-Fi, an unchanged generation and an unexpired deadline.
   The application receives one terminal answer or failure.
   Every request watches its actual socket before sending request headers.
   The socket is unwatched before a client operation can close it.

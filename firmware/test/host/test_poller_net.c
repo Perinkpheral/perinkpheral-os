@@ -2,6 +2,8 @@
 /* The real HTTP fetcher with in-memory reads and no network sockets. */
 #include "tinytest.h"
 #include <stdlib.h>
+#include <ctype.h>
+#include <strings.h>
 #include "freertos/task.h"
 static void *request_calloc(size_t count, size_t size);
 static void *request_malloc(size_t size);
@@ -89,7 +91,6 @@ static bool                     delivered_closing, refuse_headers;
 static int          clients_alive;
 static bool         persistent_connection;
 static int          opens, client_inits, closes, test_socket = -1;
-static int          transport_count;
 static bool         stale_open, stale_headers, partial_headers, change_during_delivery;
 static bool         completed_header, expire_open, fail_fresh, lost_answer;
 static int          shutdowns;
@@ -100,25 +101,208 @@ static app_header_t client_headers[APP_HEADERS_MAX + 4];
 static int          client_header_count;
 static const char  *next_location;
 
-int esp_transport_get_socket(esp_transport_handle_t transport)
+/* State observed by the manual open/fetch/read API in ESP-IDF v5.5.5.
+ * Response fixtures describe wire input; getters expose the parsed response. */
+static enum { CLIENT_INIT, CLIENT_CONNECTED, CLIENT_HEADERS_SENT, CLIENT_RESPONSE } client_state;
+static char    client_host[APP_URL_MAX + 1], client_scheme[16], client_path[APP_URL_MAX + 1];
+static char    client_query[APP_URL_MAX + 1], client_username[APP_URL_MAX + 1];
+static char    client_password[APP_URL_MAX + 1];
+static int     client_port, client_status, connected_events, disconnected_events, data_events, error_events;
+static int64_t client_length, client_processed;
+static bool    client_chunked, client_chunk_complete, chunked_response, transport_selected;
+static int     redirect_counter;
+static bool    process_again;
+static size_t  cached_bytes, prefetch_bytes, body_offset;
+static const char *client_location, *post_data;
+static int         post_length;
+
+static void client_event(esp_http_client_handle_t client, int id, void *data, int length)
 {
-    (void)transport;
-    return test_socket;
+    if (id == HTTP_EVENT_ON_CONNECTED) {
+        connected_events++;
+    } else if (id == HTTP_EVENT_DISCONNECTED) {
+        disconnected_events++;
+    } else if (id == HTTP_EVENT_ON_DATA) {
+        data_events++;
+    } else if (id == HTTP_EVENT_ERROR) {
+        error_events++;
+    }
+    if (active_client.event_handler != NULL) {
+        esp_http_client_event_t event = { .event_id = id,
+                                          .client = client,
+                                          .user_data = active_client.user_data,
+                                          .data = data,
+                                          .data_len = length };
+        CHECK(active_client.event_handler(&event) == ESP_OK);
+    }
 }
-int __real_esp_transport_read(esp_transport_handle_t transport, char *bytes, int size, int timeout)
+
+static int header_index(const char *name)
 {
-    (void)transport;
-    (void)bytes;
-    (void)size;
-    (void)timeout;
-    return transport_count;
+    for (int i = 0; i < client_header_count; i++) {
+        if (strcasecmp(client_headers[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
 }
+
+static void trimmed_copy(char *to, size_t capacity, const char *from)
+{
+    while (isspace((unsigned char)*from)) {
+        from++;
+    }
+    size_t length = strlen(from);
+    while (length > 0 && isspace((unsigned char)from[length - 1])) {
+        length--;
+    }
+    CHECK(length < capacity);
+    snprintf(to, capacity, "%.*s", (int)length, from);
+}
+
+esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *name, const char *value)
+{
+    if (client == NULL || name == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (value == NULL) {
+        return esp_http_client_delete_header(client, name);
+    }
+    if (header_error != ESP_OK) {
+        return header_error;
+    }
+    int index = header_index(name);
+    if (index < 0) {
+        CHECK(client_header_count < (int)(sizeof client_headers / sizeof *client_headers));
+        index = client_header_count++;
+        trimmed_copy(client_headers[index].name, sizeof client_headers[index].name, name);
+    }
+    trimmed_copy(client_headers[index].value, sizeof client_headers[index].value, value);
+    return ESP_OK;
+}
+
+esp_err_t esp_http_client_delete_header(esp_http_client_handle_t client, const char *name)
+{
+    if (client == NULL || name == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    int index = header_index(name);
+    if (index < 0) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    memmove(&client_headers[index], &client_headers[index + 1],
+            (size_t)(client_header_count - index - 1) * sizeof *client_headers);
+    client_header_count--;
+    return ESP_OK;
+}
+
+esp_err_t esp_http_client_get_header(esp_http_client_handle_t client, const char *name, char **value)
+{
+    if (client == NULL || name == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    int index = header_index(name);
+    *value = index < 0 ? NULL : client_headers[index].value;
+    return ESP_OK;
+}
+
+esp_err_t esp_http_client_delete_all_headers(esp_http_client_handle_t client)
+{
+    if (client == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    client_header_count = 0;
+    return ESP_OK;
+}
+
+/* URL fields omitted by set_url retain their previous values, except path/query.
+ * The fixture uses HTTP(S) URLs and relative Location paths, as the real parser does. */
 esp_err_t esp_http_client_set_url(esp_http_client_handle_t client, const char *url)
 {
-    (void)client;
+    if (client == NULL || url == NULL || *url == '\0' || strpbrk(url, " \r\n\t") != NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char        host[sizeof client_host] = "", scheme[sizeof client_scheme] = "";
+    int         port = client_port;
+    const char *path = url, *authority = strstr(url, "://");
+    if (authority != NULL) {
+        snprintf(scheme, sizeof scheme, "%.*s", (int)(authority - url), url);
+        authority += 3;
+        path = authority + strcspn(authority, "/?#");
+        const char *host_start = authority, *at = memchr(authority, '@', (size_t)(path - authority));
+        if (at != NULL) {
+            const char *colon = memchr(authority, ':', (size_t)(at - authority));
+            snprintf(client_username, sizeof client_username, "%.*s",
+                     (int)((colon != NULL ? colon : at) - authority), authority);
+            if (colon != NULL) {
+                snprintf(client_password, sizeof client_password, "%.*s", (int)(at - colon - 1), colon + 1);
+            }
+            host_start = at + 1;
+        }
+        const char *host_end;
+        if (*host_start == '[') {
+            host_start++;
+            host_end = memchr(host_start, ']', (size_t)(path - host_start));
+            if (host_end == NULL) {
+                return ESP_ERR_INVALID_ARG;
+            }
+        } else {
+            host_end = host_start + strcspn(host_start, ":/?#");
+        }
+        if (host_end == host_start) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        snprintf(host, sizeof host, "%.*s", (int)(host_end - host_start), host_start);
+        const char *port_start = *host_end == ']' ? host_end + 1 : host_end;
+        if (strcasecmp(scheme, "http") == 0) {
+            port = 80;
+        } else if (strcasecmp(scheme, "https") == 0) {
+            port = 443;
+        }
+        if (port_start < path && *port_start == ':') {
+            char *end;
+            long  parsed = strtol(port_start + 1, &end, 10);
+            if (end != path || end == port_start + 1 || parsed < 0 || parsed > UINT16_MAX) {
+                return ESP_ERR_INVALID_ARG;
+            }
+            port = (int)parsed;
+        }
+    } else if (*url != '/' && *url != '?' && *url != '#') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (*host != '\0') {
+        bool changed = *client_host != '\0' && strcasecmp(client_host, host) != 0;
+        strlcpy(client_host, host, sizeof client_host);
+        if (changed) {
+            if (esp_http_client_set_header(client, "Host", host) != ESP_OK) {
+                return ESP_ERR_NO_MEM;
+            }
+            esp_http_client_clear_response_buffer(client);
+            esp_http_client_close(client);
+        }
+    }
+    if (*scheme != '\0') {
+        strlcpy(client_scheme, scheme, sizeof client_scheme);
+    }
+    if (port != client_port) {
+        client_port = port;
+        esp_http_client_clear_response_buffer(client);
+        esp_http_client_close(client);
+    }
+    size_t path_length = strcspn(path, "?#");
+    snprintf(client_path, sizeof client_path, "%.*s", (int)path_length, path);
+    if (path_length == 0) {
+        strlcpy(client_path, "/", sizeof client_path);
+    }
+    const char *query = strchr(path, '?'), *fragment = strchr(path, '#');
+    client_query[0] = '\0';
+    if (query != NULL && (fragment == NULL || query < fragment)) {
+        snprintf(client_query, sizeof client_query, "%.*s", (int)strcspn(query + 1, "#"), query + 1);
+    }
     strlcpy(client_url, url, sizeof client_url);
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_set_method(esp_http_client_handle_t client, esp_http_client_method_t method)
 {
     (void)client;
@@ -127,34 +311,31 @@ esp_err_t esp_http_client_set_method(esp_http_client_handle_t client, esp_http_c
 }
 esp_err_t esp_http_client_set_user_data(esp_http_client_handle_t client, void *data)
 {
-    (void)client;
+    if (client == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
     active_client.user_data = data;
     return ESP_OK;
 }
 esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t client, const char *data, int length)
 {
-    (void)client;
-    CHECK(data == NULL && length == 0);
-    /* As ESP-IDF: clearing deletes Content-Type, which a request without one reports. */
-    return ESP_ERR_NOT_FOUND;
-}
-esp_err_t esp_http_client_delete_all_headers(esp_http_client_handle_t client)
-{
-    (void)client;
-    client_header_count = 0;
-    return ESP_OK;
-}
-esp_err_t esp_http_client_get_header(esp_http_client_handle_t client, const char *name, char **value)
-{
-    (void)client;
-    CHECK_STR(name, "Host");
-    *value = "example.test";
-    return ESP_OK;
+    post_data = data;
+    post_length = data == NULL ? 0 : length;
+    if (data == NULL) {
+        return esp_http_client_set_header(client, "Content-Type", NULL);
+    }
+    char     *value = NULL;
+    esp_err_t err = esp_http_client_get_header(client, "Content-Type", &value);
+    return err != ESP_OK || value != NULL
+               ? err
+               : esp_http_client_set_header(client, "Content-Type", "application/x-www-form-urlencoded");
 }
 bool esp_http_client_is_persistent_connection(esp_http_client_handle_t client)
 {
-    (void)client;
-    return persistent_connection;
+    /* The fixture models Connection: close/keep-alive on a framed response. */
+    return client != NULL && persistent_connection &&
+           (chunked_response || client_length >= 0 || active_client.method == HTTP_METHOD_HEAD ||
+            client_status / 100 == 1 || client_status == 204 || client_status == 304);
 }
 
 SemaphoreHandle_t xSemaphoreCreateMutex(void)
@@ -218,76 +399,152 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
     CHECK(clients_alive == 0);
     clients_alive++;
     client_inits++;
-    strlcpy(client_url, config->url, sizeof client_url);
+    client_state = CLIENT_INIT;
+    client_host[0] = client_username[0] = client_password[0] = '\0';
+    strlcpy(client_scheme, "http", sizeof client_scheme);
+    client_port = 80;
+    client_header_count = 0;
+    cached_bytes = body_offset = 0;
+    client_length = client_processed = client_status = 0;
+    client_chunked = client_chunk_complete = transport_selected = process_again = false;
+    redirect_counter = 0;
+    post_data = client_location = NULL;
+    post_length = 0;
     active_client = *config;
-    return &response_status;
+    if (active_client.timeout_ms == 0) {
+        active_client.timeout_ms = 5000;
+    }
+    esp_http_client_handle_t client = &active_client;
+    if (esp_http_client_set_url(client, config->url) != ESP_OK) {
+        esp_http_client_cleanup(client);
+        return NULL;
+    }
+    char host[APP_URL_MAX + 8];
+    bool ipv6 = strchr(client_host, ':') != NULL;
+    snprintf(host, sizeof host, ipv6 ? "[%s]" : "%s", client_host);
+    if (client_port != 80 && client_port != 443) {
+        size_t length = strlen(host);
+        snprintf(host + length, sizeof host - length, ":%d", client_port);
+    }
+    if (esp_http_client_set_header(client, "User-Agent",
+                                   config->user_agent != NULL ? config->user_agent
+                                                              : "ESP32 HTTP Client/1.0") != ESP_OK ||
+        esp_http_client_set_header(client, "Host", host) != ESP_OK) {
+        esp_http_client_cleanup(client);
+        return NULL;
+    }
+    return client;
 }
 esp_err_t esp_http_client_open(esp_http_client_handle_t client, int length)
 {
     opens++;
-    CHECK(length == 0);
+    post_length = length;
+    client_processed = 0;
+    body_offset = 0;
+    client_location = NULL;
+    process_again = false;
+    /* prepare resets the parser, without clearing cached response data or headers. */
+    client_chunk_complete = false;
     if (expire_open && opens == 2) {
         clock_ms = s_cut.by_ms;
         abort_if_late(NULL);
+        client_event(client, HTTP_EVENT_ERROR, NULL, 0);
         return ESP_FAIL;
     }
     if (opens == 3) {
         fresh_deadline_ms = s_cut.by_ms;
         fresh_timeout_ms = active_client.timeout_ms;
     }
-    if (fail_fresh && opens == 3) {
-        return ESP_FAIL;
+    transport_selected = true;
+    if (fail_open || (fail_fresh && opens == 3)) {
+        client_event(client, HTTP_EVENT_ERROR, NULL, 0);
+        return open_error;
     }
+    if (client_state < CLIENT_CONNECTED) {
+        client_state = CLIENT_CONNECTED;
+        client_event(client, HTTP_EVENT_ON_CONNECTED, NULL, 0);
+    }
+    CHECK(s_cut.socket == esp_http_client_get_socket(client));
     if (next_location != NULL && opens > 1) {
         response_status = 200;
     }
+    if (length >= 0) {
+        esp_http_client_delete_header(client, "Transfer-Encoding");
+        bool length_required = active_client.method != HTTP_METHOD_GET &&
+                               active_client.method != HTTP_METHOD_HEAD &&
+                               active_client.method != HTTP_METHOD_DELETE;
+        if (length != 0 || length_required) {
+            char value[16];
+            snprintf(value, sizeof value, "%d", length);
+            esp_http_client_set_header(client, "Content-Length", value);
+        } else {
+            esp_http_client_delete_header(client, "Content-Length");
+        }
+    } else {
+        esp_http_client_set_header(client, "Transfer-Encoding", "chunked");
+        esp_http_client_delete_header(client, "Content-Length");
+    }
     if (stale_open && opens == 2) {
-        /* IDF closes internally when sending request headers fails. */
+        /* request_send closes internally before open dispatches ERROR. */
         esp_http_client_close(client);
-        return ESP_FAIL;
+        client_event(client, HTTP_EVENT_ERROR, NULL, 0);
+        return ESP_ERR_HTTP_WRITE_DATA;
     }
-    if (active_client.event_handler && opens == client_inits) {
-        esp_http_client_event_t event = { .event_id = HTTP_EVENT_ON_CONNECTED,
-                                          .client = client,
-                                          .user_data = active_client.user_data };
-        active_client.event_handler(&event);
-    }
-    return fail_open ? open_error : ESP_OK;
+    client_state = CLIENT_HEADERS_SENT;
+    client_event(client, HTTP_EVENT_HEADERS_SENT, NULL, 0);
+    return ESP_OK;
 }
 int esp_http_client_get_socket(esp_http_client_handle_t client)
 {
-    (void)client;
-    return test_socket;
+    return client == NULL || client_state < CLIENT_CONNECTED ? -1 : test_socket;
 }
 static void reply_header(char *name, char *value)
 {
     esp_http_client_event_t event = { .event_id = HTTP_EVENT_ON_HEADER,
+                                      .client = &active_client,
                                       .user_data = active_client.user_data,
                                       .header_key = name,
                                       .header_value = value };
-    CHECK(active_client.event_handler(&event) == ESP_OK);
+    if (active_client.event_handler != NULL) {
+        CHECK(active_client.event_handler(&event) == ESP_OK);
+    }
+}
+static void parse_body(esp_http_client_handle_t client, char *bytes, size_t count)
+{
+    if (mock_success) {
+        memcpy(bytes, MOCK_BODY + body_offset, count);
+    } else {
+        memset(bytes, 'x', count);
+    }
+    body_offset += count;
+    body_bytes -= count;
+    client_processed += (int64_t)count;
+    if (body_bytes == 0 && complete_body) {
+        client_chunk_complete = true;
+    }
+    client_event(client, HTTP_EVENT_ON_DATA, bytes, (int)count);
 }
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client)
 {
-    (void)client;
+    if (client_state < CLIENT_HEADERS_SENT) {
+        return ESP_FAIL;
+    }
+    client_status = -1;
     if (stale_headers && opens == 2) {
         clock_ms += stale_wait_ms;
         if (completed_header) {
             reply_header("Content-Type", "application/json");
         }
+        /* A status line or partial header produces no ON_HEADER/ON_DATA event. */
         if (partial_headers) {
-            transport_count = 1;
-            char byte;
-            CHECK(__wrap_esp_transport_read(NULL, &byte, 1, 1) == 1);
+            CHECK(!s_response_reported);
         }
         return ESP_FAIL;
     }
     if (header_failure != 0) {
         return header_failure;
     }
-    if (active_client.event_handler) {
-        reply_header("Content-Type", (char *)content_type);
-    }
+    reply_header("Content-Type", (char *)content_type);
     if (retry_header != NULL) {
         reply_header("Retry-After", retry_header);
     }
@@ -295,132 +552,186 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client)
         reply_header("ETag", "\"revision-1\"");
         reply_header("Set-Cookie", "sid=probe");
     }
-    return (int64_t)body_bytes;
+    client_location = next_location;
+    client_status = response_status;
+    client_length = chunked_response                ? -1
+                    : content_length_override == -2 ? (int64_t)body_bytes
+                                                    : content_length_override;
+    client_processed = 0;
+    client_chunked = chunked_response || client_length <= 0;
+    client_chunk_complete = client_length == 0 || (body_bytes == 0 && complete_body);
+    client_state = CLIENT_RESPONSE;
+    size_t count = prefetch_bytes < body_bytes ? prefetch_bytes : body_bytes;
+    if (count > 0) {
+        char *bytes = malloc(count);
+        CHECK(bytes != NULL);
+        parse_body(client, bytes, count);
+        free(bytes);
+        cached_bytes += count;
+    }
+    return client_length > 0 ? client_length : 0;
 }
 int esp_http_client_get_status_code(esp_http_client_handle_t client)
 {
     (void)client;
-    return response_status;
+    return client_status;
 }
 int esp_http_client_read(esp_http_client_handle_t client, char *bytes, int capacity)
 {
-    (void)client;
     read_calls++;
-    if (body_bytes > 0) {
-        size_t count = body_bytes < (size_t)capacity ? body_bytes : (size_t)capacity;
+    int count = cached_bytes < (size_t)capacity ? (int)cached_bytes : capacity;
+    if (count > 0) {
         if (mock_success) {
-            memcpy(bytes, MOCK_BODY + sizeof MOCK_BODY - 1 - body_bytes, count);
+            memcpy(bytes, MOCK_BODY + body_offset - cached_bytes, (size_t)count);
         } else {
-            memset(bytes, 'x', count);
+            memset(bytes, 'x', (size_t)count);
         }
-        body_bytes -= count;
-        return (int)count;
+        cached_bytes -= (size_t)count;
     }
-    if (expire_read) {
-        clock_ms += FIRMWARE_WITHIN_MS;
+    while (count < capacity && (client_chunked ? !client_chunk_complete : client_processed < client_length)) {
+        if (body_bytes > 0) {
+            size_t size = body_bytes < (size_t)(capacity - count) ? body_bytes : (size_t)(capacity - count);
+            parse_body(client, bytes + count, size);
+            count += (int)size;
+            continue;
+        }
+        if (expire_read) {
+            clock_ms += FIRMWARE_WITHIN_MS;
+        }
+        if (read_failure == 0 || read_failure == -ESP_ERR_HTTP_EAGAIN) {
+            return count > 0 ? count : -ESP_ERR_HTTP_EAGAIN;
+        }
+        if (read_failure < 0 && count == 0 && !esp_http_client_is_complete_data_received(client)) {
+            client_event(client, HTTP_EVENT_ERROR, NULL, 0);
+            return ESP_FAIL;
+        }
+        return count;
     }
-    return read_failure;
+    return count;
 }
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client)
 {
-    (void)client;
+    if (client == NULL) {
+        return ESP_FAIL;
+    }
     CHECK(clients_alive == 1);
     clients_alive--;
     cleanups++;
     CHECK(s_cut.socket == -1);
     esp_http_client_close(client);
+    client_header_count = 0;
+    cached_bytes = 0;
+    client_location = post_data = NULL;
     return ESP_OK;
 }
 esp_http_client_transport_t esp_http_client_get_transport_type(esp_http_client_handle_t client)
 {
     (void)client;
-    return HTTP_TRANSPORT_OVER_TCP;
+    return strcasecmp(client_scheme, "https") == 0  ? HTTP_TRANSPORT_OVER_SSL
+           : strcasecmp(client_scheme, "http") == 0 ? HTTP_TRANSPORT_OVER_TCP
+                                                    : HTTP_TRANSPORT_UNKNOWN;
 }
 esp_err_t esp_http_client_set_redirection(esp_http_client_handle_t client)
 {
-    (void)client;
-    if (next_location == NULL) {
-        return ESP_FAIL;
+    if (client == NULL || client_location == NULL) {
+        return ESP_ERR_INVALID_ARG;
     }
-    strlcpy(client_url, next_location, sizeof client_url);
-    return ESP_OK;
+    if (strcasecmp(client_scheme, "https") == 0 && strncasecmp(client_location, "https://", 8) != 0) {
+        return ESP_ERR_HTTP_REDIRECT_DOWNGRADE;
+    }
+    esp_err_t err = esp_http_client_set_url(client, client_location);
+    if (err == ESP_OK) {
+        redirect_counter++;
+        process_again = true;
+    }
+    return err;
 }
 esp_err_t esp_http_client_clear_response_buffer(esp_http_client_handle_t client)
 {
-    (void)client;
+    if (client == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cached_bytes = 0;
     return ESP_OK;
 }
 esp_err_t esp_http_client_close(esp_http_client_handle_t client)
 {
-    if (active_client.event_handler != NULL) {
-        esp_http_client_event_t event = { .event_id = HTTP_EVENT_DISCONNECTED,
-                                          .client = client,
-                                          .user_data = active_client.user_data };
-        active_client.event_handler(&event);
+    if (client_state > CLIENT_INIT) {
+        client_event(client, HTTP_EVENT_DISCONNECTED, NULL, 0);
+        CHECK(s_cut.socket == -1);
+        client_state = CLIENT_INIT;
+        closes++;
     }
-    CHECK(s_cut.socket == -1);
-    closes++;
     return ESP_OK;
 }
 esp_err_t esp_http_client_get_url(esp_http_client_handle_t client, char *url, int capacity)
 {
-    (void)client;
-    strlcpy(url, client_url, (size_t)capacity);
-    return ESP_OK;
-}
-esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *name, const char *value)
-{
-    (void)client;
-    CHECK(client_header_count < (int)(sizeof client_headers / sizeof *client_headers));
-    app_header_t *header = &client_headers[client_header_count++];
-    strlcpy(header->name, name, sizeof header->name);
-    strlcpy(header->value, value != NULL ? value : "", sizeof header->value);
-    return header_error;
-}
-esp_err_t esp_http_client_delete_header(esp_http_client_handle_t client, const char *name)
-{
-    (void)client;
-    (void)name;
+    if (client == NULL || url == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (*client_host == '\0' || *client_scheme == '\0' || *client_path == '\0') {
+        return ESP_FAIL;
+    }
+    /* ESP-IDF includes the effective port, omits credentials/query and succeeds on truncation. */
+    snprintf(url, (size_t)capacity, "%s://%s:%d%s", client_scheme, client_host, client_port, client_path);
     return ESP_OK;
 }
 int esp_http_client_write(esp_http_client_handle_t client, const char *bytes, int length)
 {
     (void)client;
     (void)bytes;
-    return length;
+    return client_state < CLIENT_HEADERS_SENT ? ESP_FAIL : length;
 }
 esp_err_t esp_http_client_set_timeout_ms(esp_http_client_handle_t client, int timeout)
 {
-    (void)client;
+    if (client == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
     active_client.timeout_ms = timeout;
     return ESP_OK;
 }
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client)
 {
     (void)client;
-    return complete_body;
+    return client_chunked ? client_chunk_complete : client_processed == client_length;
 }
 bool esp_http_client_is_chunked_response(esp_http_client_handle_t client)
 {
     (void)client;
-    return false;
+    return client_chunked;
 }
 int64_t esp_http_client_get_content_length(esp_http_client_handle_t client)
 {
     (void)client;
-    return content_length_override == -2 ? (int64_t)body_bytes : content_length_override;
+    return client_length;
 }
 int esp_http_client_get_and_clear_last_tls_error(esp_http_client_handle_t client, int *error, int *flags)
 {
-    (void)client;
-    *error = tls_error_code;
-    *flags = certificate_flags;
-    return tls_failure;
+    if (client == NULL) {
+        return ESP_FAIL;
+    }
+    if (!transport_selected) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (error != NULL) {
+        *error = tls_error_code;
+    }
+    if (flags != NULL) {
+        *flags = certificate_flags;
+    }
+    esp_err_t result = tls_failure;
+    tls_error_code = certificate_flags = 0;
+    tls_failure = ESP_OK;
+    return result;
 }
 int esp_http_client_get_errno(esp_http_client_handle_t client)
 {
-    (void)client;
-    return socket_error;
+    if (client == NULL || !transport_selected) {
+        return -1;
+    }
+    int result = socket_error;
+    socket_error = 0;
+    return result;
 }
 void mbedtls_x509_crt_init(mbedtls_x509_crt *chain)
 {
@@ -523,6 +834,9 @@ static void reset(void)
     persistent_connection = false;
     opens = client_inits = closes = client_header_count = 0;
     test_socket = -1;
+    connected_events = disconnected_events = data_events = error_events = 0;
+    prefetch_bytes = 0;
+    chunked_response = false;
     stale_open = stale_headers = partial_headers = change_during_delivery = false;
     completed_header = expire_open = fail_fresh = lost_answer = false;
     stale_wait_ms = shutdowns = 0;
@@ -555,6 +869,143 @@ static void reset(void)
     clock_ms = 0;
     consumer_accepts = true;
     fail_open = expire_read = false;
+}
+
+/* These assertions protect the SDK behavior on which the poller's tests depend. */
+static void test_http_client_contract(void)
+{
+    reset();
+    test_socket = 42;
+    poller_session_abort_at(REQUEST_WITH_REDIRECTS_MS);
+    esp_http_client_config_t config = { .url = "http://example.test:8080/file?q=one",
+                                        .event_handler = on_http_event };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    CHECK(client != NULL && client_header_count == 2);
+    char *value = NULL;
+    CHECK(esp_http_client_get_header(client, "hOsT", &value) == ESP_OK);
+    CHECK_STR(value, "example.test:8080");
+    CHECK(esp_http_client_get_header(client, "User-Agent", &value) == ESP_OK);
+    CHECK_STR(value, "ESP32 HTTP Client/1.0");
+    CHECK(esp_http_client_get_header(client, "missing", &value) == ESP_OK && value == NULL);
+    CHECK(esp_http_client_set_header(client, " HOST ", "  override.test \t") == ESP_OK);
+    CHECK(client_header_count == 3); /* Lookup precedes trimming a new header's name. */
+    CHECK(esp_http_client_set_header(client, "host", " replacement.test ") == ESP_OK);
+    CHECK(client_header_count == 3);
+    CHECK(esp_http_client_get_header(client, "Host", &value) == ESP_OK);
+    CHECK_STR(value, "replacement.test");
+    CHECK(esp_http_client_set_post_field(client, NULL, 0) == ESP_ERR_NOT_FOUND);
+    CHECK(esp_http_client_set_post_field(client, "body", 4) == ESP_OK);
+    CHECK(post_length == 4 && post_data != NULL);
+    CHECK(esp_http_client_get_header(client, "Content-Type", &value) == ESP_OK);
+    CHECK_STR(value, "application/x-www-form-urlencoded");
+    CHECK(esp_http_client_set_post_field(client, NULL, 0) == ESP_OK);
+    CHECK(post_length == 0 && post_data == NULL);
+    CHECK(esp_http_client_delete_header(client, "Content-Type") == ESP_ERR_NOT_FOUND);
+    CHECK(esp_http_client_delete_all_headers(client) == ESP_OK && client_header_count == 0);
+    CHECK(esp_http_client_get_header(client, "Host", &value) == ESP_OK && value == NULL);
+    CHECK(esp_http_client_get_socket(client) == -1 && connected_events == 0);
+    CHECK(esp_http_client_set_redirection(client) == ESP_ERR_INVALID_ARG);
+    CHECK(esp_http_client_write(client, "x", 1) == ESP_FAIL);
+    CHECK(esp_http_client_fetch_headers(client) == ESP_FAIL);
+    CHECK(esp_http_client_get_status_code(client) == 0);
+    CHECK(esp_http_client_set_user_data(client, &config) == ESP_OK);
+    CHECK(active_client.user_data == &config);
+    CHECK(esp_http_client_set_user_data(client, NULL) == ESP_OK);
+    CHECK(esp_http_client_set_timeout_ms(client, 123) == ESP_OK && active_client.timeout_ms == 123);
+
+    CHECK(esp_http_client_set_header(client, "Transfer-Encoding", "chunked") == ESP_OK);
+    CHECK(esp_http_client_set_header(client, "Content-Length", "99") == ESP_OK);
+    CHECK(esp_http_client_open(client, 0) == ESP_OK);
+    CHECK(connected_events == 1 && esp_http_client_get_socket(client) == 42);
+    CHECK(esp_http_client_get_header(client, "Content-Length", &value) == ESP_OK && value == NULL);
+    CHECK(esp_http_client_get_header(client, "Transfer-Encoding", &value) == ESP_OK && value == NULL);
+    body_bytes = 3;
+    prefetch_bytes = 2;
+    CHECK(esp_http_client_fetch_headers(client) == 3);
+    CHECK(esp_http_client_get_status_code(client) == 200);
+    CHECK(esp_http_client_get_content_length(client) == 3);
+    CHECK(!esp_http_client_is_chunked_response(client));
+    CHECK(cached_bytes == 2 && data_events == 1 && !esp_http_client_is_complete_data_received(client));
+    char bytes[8];
+    CHECK(esp_http_client_read(client, bytes, 1) == 1 && cached_bytes == 1 && data_events == 1);
+    CHECK(esp_http_client_clear_response_buffer(client) == ESP_OK && cached_bytes == 0);
+    CHECK(esp_http_client_get_content_length(client) == 3 && client_processed == 2);
+    CHECK(esp_http_client_read(client, bytes, sizeof bytes) == 1);
+    CHECK(esp_http_client_is_complete_data_received(client) && data_events == 2);
+    read_failure = -1;
+    expire_read = true;
+    CHECK(esp_http_client_read(client, bytes, sizeof bytes) == 0 && clock_ms == 0);
+    CHECK(esp_http_client_get_content_length(client) == 3 && error_events == 0);
+    expire_read = false;
+    CHECK(esp_http_client_set_url(client, "http://EXAMPLE.test:8080/next?new=1") == ESP_OK);
+    CHECK(connected_events == 1 && disconnected_events == 0);
+    CHECK(esp_http_client_open(client, 0) == ESP_OK && connected_events == 1);
+    char url[APP_URL_MAX + 1];
+    CHECK(esp_http_client_get_url(client, url, sizeof url) == ESP_OK);
+    CHECK_STR(url, "http://EXAMPLE.test:8080/next");
+    CHECK(esp_http_client_get_url(client, url, 5) == ESP_OK);
+    CHECK_STR(url, "http");
+
+    /* Changing host closes and updates Host. Changing only port closes without updating Host. */
+    CHECK(esp_http_client_set_url(client, "http://other.test:8080/path") == ESP_OK);
+    CHECK(disconnected_events == 1 && esp_http_client_get_socket(client) == -1);
+    CHECK(esp_http_client_get_header(client, "Host", &value) == ESP_OK);
+    CHECK_STR(value, "other.test");
+    CHECK(esp_http_client_open(client, 0) == ESP_OK && connected_events == 2);
+    CHECK(esp_http_client_set_url(client, "https://other.test:8080/path") == ESP_OK);
+    CHECK(disconnected_events == 1 && esp_http_client_get_socket(client) == 42);
+    CHECK(esp_http_client_get_transport_type(client) == HTTP_TRANSPORT_OVER_SSL);
+    client_location = "http://other.test/path";
+    CHECK(esp_http_client_set_redirection(client) == ESP_ERR_HTTP_REDIRECT_DOWNGRADE);
+    CHECK(client_port == 8080 && disconnected_events == 1);
+    client_location = "https://other.test:8443/redirect?q=2";
+    CHECK(esp_http_client_set_redirection(client) == ESP_OK && process_again && redirect_counter == 1);
+    CHECK(disconnected_events == 2);
+    CHECK(esp_http_client_get_header(client, "Host", &value) == ESP_OK);
+    CHECK_STR(value, "other.test");
+    CHECK(esp_http_client_open(client, 0) == ESP_OK && connected_events == 3);
+    CHECK(client_location == NULL && !process_again);
+    socket_error = ECONNRESET;
+    CHECK(esp_http_client_get_errno(client) == ECONNRESET && esp_http_client_get_errno(client) == 0);
+    tls_error_code = -0x1234;
+    certificate_flags = 7;
+    tls_failure = ESP_FAIL;
+    int code, flags;
+    CHECK(esp_http_client_get_and_clear_last_tls_error(client, &code, &flags) == ESP_FAIL);
+    CHECK(code == -0x1234 && flags == 7);
+    CHECK(esp_http_client_get_and_clear_last_tls_error(client, &code, &flags) == ESP_OK);
+    CHECK(code == 0 && flags == 0);
+
+    body_bytes = 0;
+    prefetch_bytes = 0;
+    content_length_override = 2;
+    header_failure = -ESP_ERR_HTTP_EAGAIN;
+    CHECK(esp_http_client_fetch_headers(client) == -ESP_ERR_HTTP_EAGAIN);
+    CHECK(esp_http_client_get_status_code(client) == -1);
+    header_failure = 0;
+    CHECK(esp_http_client_fetch_headers(client) == 2);
+    read_failure = 0;
+    CHECK(esp_http_client_read(client, bytes, sizeof bytes) == -ESP_ERR_HTTP_EAGAIN);
+    CHECK(!esp_http_client_is_complete_data_received(client));
+    read_failure = -1;
+    CHECK(esp_http_client_read(client, bytes, sizeof bytes) == ESP_FAIL && error_events == 1);
+    CHECK(esp_http_client_open(client, 0) == ESP_OK);
+    content_length_override = 0;
+    CHECK(esp_http_client_fetch_headers(client) == 0 && esp_http_client_is_chunked_response(client));
+    CHECK(esp_http_client_is_complete_data_received(client));
+    CHECK(esp_http_client_read(client, bytes, sizeof bytes) == 0);
+    CHECK(esp_http_client_open(client, 0) == ESP_OK);
+    chunked_response = true;
+    body_bytes = 1;
+    CHECK(esp_http_client_fetch_headers(client) == 0 && esp_http_client_get_content_length(client) == -1);
+    CHECK(!esp_http_client_is_complete_data_received(client));
+    CHECK(esp_http_client_read(client, bytes, sizeof bytes) == 1);
+    CHECK(esp_http_client_is_complete_data_received(client));
+    poller_session_unwatch();
+    CHECK(esp_http_client_close(client) == ESP_OK && disconnected_events == 3);
+    CHECK(esp_http_client_close(client) == ESP_OK && disconnected_events == 3);
+    CHECK(esp_http_client_cleanup(client) == ESP_OK && disconnected_events == 3);
+    reset();
 }
 
 static bool fetch(size_t maximum, int *status)
@@ -814,13 +1265,16 @@ static void test_poll_transport_failures(void)
         CHECK(delivered_status == HOST_FAILED_TIMEOUT);
         reset();
         body_bytes = 0;
+        content_length_override = (int64_t)body_bytes + 1; /* The wire answer is truncated. */
         read_failure = -1;
         CHECK(poll_failure(picked));
         CHECK(delivered_status == HOST_FAILED_NO_ANSWER);
         CHECK(!delivered_closing);
         reset();
         body_bytes = 0;
+        content_length_override = (int64_t)body_bytes + 1;
         complete_body = false;
+        read_failure = -1;
         CHECK(poll_failure(picked));
         CHECK(delivered_status == HOST_FAILED_NO_ANSWER);
         if (!picked) {
@@ -828,6 +1282,7 @@ static void test_poll_transport_failures(void)
         }
         reset();
         body_bytes = 0;
+        content_length_override = (int64_t)body_bytes + 1; /* The wire answer is truncated. */
         read_failure = -1;
         expire_read = true;
         CHECK(poll_failure(picked));
@@ -855,6 +1310,7 @@ static void test_poll_transport_failures(void)
     }
     reset();
     body_bytes = HOST_ANSWER_PIECES_MAX + HOST_DATA_CHUNK_MAX;
+    content_length_override = (int64_t)body_bytes + 1; /* The wire answer is truncated. */
     read_failure = -1;
     CHECK(!poll_failure(false));
     CHECK(delivered_status == HOST_FAILED_TOO_LARGE);
@@ -899,6 +1355,7 @@ static void test_headers_refuse_slow_body(void)
     reset();
     response_status = 403;
     body_bytes = 1;
+    content_length_override = (int64_t)body_bytes + 1;
     complete_body = false;
     read_failure = -1;
     expire_read = true;
@@ -912,6 +1369,7 @@ static void test_headers_refuse_slow_body(void)
     reset();
     response_status = 403;
     body_bytes = 1;
+    content_length_override = (int64_t)body_bytes + 1;
     complete_body = false;
     read_failure = -1;
     expire_read = true;
@@ -932,6 +1390,7 @@ static void test_retry_after(void)
     reset();
     response_status = 429;
     retry_header = "invalid";
+    content_length_override = (int64_t)body_bytes + 1; /* The wire answer is truncated. */
     read_failure = -1;
     CHECK(!poll_failure(false));
     CHECK(cooldown_calls == 1 && cooldown_seconds == 60);
@@ -953,7 +1412,7 @@ static void test_pick_mime_and_lengths(void)
         body_bytes = 5;
         CHECK(!poll_failure(true));
         CHECK(delivered_kind == APP_DELIVERY_VALUES && delivered_status == 503);
-        CHECK(delivered_length == (lengths[index] <= INT32_MAX ? lengths[index] : -1));
+        CHECK(delivered_length == (lengths[index] > 0 && lengths[index] <= INT32_MAX ? lengths[index] : -1));
     }
     reset();
     content_type = "text/plain";
@@ -1049,6 +1508,7 @@ static void connection_tests(void)
     clock_ms += 1000;
     connection_request("probe", "https://example.test/next?q=1", NULL);
     CHECK(client_inits == 1 && opens == 2 && cleanups == 0);
+    CHECK(connected_events == 1 && disconnected_events == 0);
     CHECK_STR(client_url, "https://example.test/next?q=1");
     CHECK(client_header_count == 2);
     CHECK_STR(client_headers[0].name, "Host");
@@ -1068,7 +1528,7 @@ static void connection_tests(void)
         stale_headers = stale != 0;
         partial_headers = stale == 2;
         completed_header = stale == 3;
-        bool started = partial_headers || completed_header;
+        bool started = completed_header;
         int  before = delivered_pieces;
         connection_request("probe", "https://example.test/file", NULL);
         CHECK(delivered_pieces == before + 1);
@@ -1076,6 +1536,7 @@ static void connection_tests(void)
         CHECK(opens == (started ? 2 : 3));
         CHECK(delivered_status == (started ? HOST_FAILED_NO_ANSWER : 200));
         CHECK(s_cut.socket == -1);
+        CHECK(connected_events == (started ? 1 : 2));
     }
     for (int cause = 0; cause < 6; cause++) {
         reset();
@@ -1122,7 +1583,9 @@ static void connection_tests(void)
             stale_wait_ms = REQUEST_WITH_REDIRECTS_MS - 1;
         }
         if (failure == 3) {
+            content_length_override = 13; /* connection_request supplies twelve bytes. */
             complete_body = false;
+            read_failure = -1;
         }
         if (failure == 4) {
             lost_answer = true;
@@ -1159,6 +1622,7 @@ static void connection_tests(void)
     next_location = "https://example.test/redirected";
     connection_request("probe", "https://example.test/file", "token");
     CHECK(opens == 2 && cleanups == 1 && s_kept.client == NULL);
+    CHECK(connected_events == 2 && disconnected_events == 2);
     reset();
     persistent_connection = true;
     refuse_rest = true;
@@ -1182,6 +1646,7 @@ int main(void)
                                      .retry_after = record_retry_after,
                                      .answer_was_delivered = test_answer_was_delivered };
     poller_net_start(&host);
+    test_http_client_contract();
     test_pick_mime_and_lengths();
     test_poll_memory_failures();
     test_poll_transport_failures();
@@ -1195,22 +1660,26 @@ int main(void)
     CHECK(fetch(4096, &status));
     CHECK(status == 200 && received == HOST_DATA_CHUNK_MAX + 17);
     reset();
+    content_length_override = (int64_t)body_bytes + 1; /* The wire answer is truncated. */
     read_failure = -1;
     CHECK(!fetch(4096, &status));
     CHECK(status == HOST_FAILED_NO_ANSWER);
     CHECK(received == HOST_DATA_CHUNK_MAX && consumer_calls == 1);
     reset();
     body_bytes = 17;
+    content_length_override = (int64_t)body_bytes + 1; /* The wire answer is truncated. */
     read_failure = -1;
     CHECK(!fetch(4096, &status));
     CHECK(status == HOST_FAILED_NO_ANSWER && consumer_calls == 0);
     reset();
+    content_length_override = (int64_t)body_bytes + 1; /* The wire answer is truncated. */
     read_failure = -1;
     expire_read = true;
     CHECK(!fetch(4096, &status));
     CHECK(status == HOST_FAILED_TIMEOUT);
     reset();
     consumer_accepts = false;
+    content_length_override = (int64_t)body_bytes + 1; /* The wire answer is truncated. */
     read_failure = -1;
     CHECK(!fetch(4096, &status));
     CHECK(status == 200 && consumer_calls == 1 && read_calls == 1);

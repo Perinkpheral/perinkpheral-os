@@ -56,8 +56,6 @@ endforeach()
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u image_layout")
 # crash_note.c records a panic before the system handler runs.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
-# Observe partial response headers before allowing a stale-connection retry.
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_transport_read")
 
 # The image of the "apps" partition, which only a first flash writes: the
 # applications firmware/preinstalled.properties names, as the catalog

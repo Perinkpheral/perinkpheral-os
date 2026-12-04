@@ -19,7 +19,7 @@ static wifi_status_t    network;
 static bool             transport_failure, reconnect_during_request;
 static int              round_items, raw_sent, failures_reported, notifications, radio_holds;
 static int              retry_after, round_poll, sent_item, response_ms;
-static bool             session_memory = true, page_memory = true;
+static bool             session_memory = true, page_memory = true, memory_held_by_connection;
 static const char      *served_manifest;
 static int              deliveries, delivered_request, delivered_status;
 static bool             reject_delivery, counted_session_recovers, fetch_completes;
@@ -98,7 +98,7 @@ static int counted_asks; /* memory_has: the question that counts a refusal */
 bool       memory_peek(memory_need_t need)
 {
     if (need == MEMORY_FOR_A_SESSION) {
-        return session_memory;
+        return session_memory && !memory_held_by_connection;
     }
     if (need == MEMORY_FOR_A_PAGE) {
         return page_memory;
@@ -222,6 +222,7 @@ void           poller_net_invalidate(void)
 void poller_net_close_connection(void)
 {
     connection_closes++;
+    memory_held_by_connection = false;
 }
 int64_t poller_net_connection_left_ms(void)
 {
@@ -353,6 +354,7 @@ static void reset_poller(void)
     s_network_generation = 0;
     s_memory_checks = 0;
     session_memory = page_memory = true;
+    memory_held_by_connection = false;
     served_manifest = NULL;
     deliveries = delivered_request = delivered_status = 0;
     s_polled_now_at_ms = -POLL_NOW_EVERY_MS;
@@ -1053,6 +1055,18 @@ static bool receive_catalog(void *context, const uint8_t *piece, size_t length)
 
 static void test_fetch_job_admission(void)
 {
+    reset_poller();
+    fetch_job_t admitted = { .url = "https://example.test/catalog",
+                             .max_bytes = 100,
+                             .take = receive_catalog,
+                             .context = &fetch_calls };
+    s_fetch_job = &admitted;
+    memory_held_by_connection = true;
+    int closes_before = connection_closes;
+    CHECK(run_fetch_job());
+    CHECK(connection_closes == closes_before + 1 && !memory_held_by_connection);
+    CHECK(admitted.is_whole && admitted.wait_until_ms == 0 && admitted.http_status == 200);
+    CHECK(s_fetch_job == NULL && fetch_calls == 1 && fetch_completions == 1 && counted_asks == 0);
     for (int outcome = 0; outcome < 4; outcome++) {
         reset_poller();
         CHECK(schedule_installed() == 1);
