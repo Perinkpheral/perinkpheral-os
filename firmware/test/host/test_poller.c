@@ -213,6 +213,21 @@ void deadlines_keep_only(deadline_kind_t kind, const uint32_t *owners, int count
     deadline_table_keep_only(&test_deadlines, kind, owners, count);
 }
 
+static int     connection_invalidations, connection_closes;
+static int64_t connection_left_ms = -1;
+void           poller_net_invalidate(void)
+{
+    connection_invalidations++;
+}
+void poller_net_close_connection(void)
+{
+    connection_closes++;
+}
+int64_t poller_net_connection_left_ms(void)
+{
+    return connection_left_ms;
+}
+
 void poller_net_start(const poller_net_host_t *host)
 {
     (void)host;
@@ -1189,6 +1204,34 @@ static void test_raw_response_does_not_throttle_polls(void)
     CHECK(run_wanted_poll() && requests_sent == 1);
 }
 
+static void test_connection_lifecycle(void)
+{
+    reset_poller();
+    connection_left_ms = 2345;
+    s_recheck_in_ms = NEVER;
+    poller_task_rest();
+    CHECK(s_recheck_in_ms == 2345 && !s_is_resting);
+    CHECK(deadlines_left_ms(DEADLINE_POLLER_CHECK, 0, 0) == 2345);
+    s_recheck_in_ms = 1000;
+    poller_task_rest();
+    CHECK(s_recheck_in_ms == 1000);
+    connection_left_ms = -1;
+    s_recheck_in_ms = NEVER;
+    poller_task_rest();
+    CHECK(!deadlines_has(DEADLINE_POLLER_CHECK, 0, 0));
+    int invalidations = connection_invalidations;
+    poller_network_is_down();
+    poller_reload();
+    poller_hurry("probe");
+    CHECK(connection_invalidations == invalidations + 3);
+    poll_schedule_init(&s_schedule);
+    saving_power = true;
+    s_is_holding_radio = true;
+    int closes_before = connection_closes;
+    keep_radio_for_work();
+    CHECK(connection_closes == closes_before + 1 && !s_is_holding_radio);
+}
+
 int main(void)
 {
     test_manual_poll_triggers();
@@ -1218,5 +1261,6 @@ int main(void)
     test_incompatible_apps();
     test_interval_below_saving_floor();
     test_wake_without_address();
+    test_connection_lifecycle();
     REPORT();
 }

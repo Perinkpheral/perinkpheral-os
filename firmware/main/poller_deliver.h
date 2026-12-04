@@ -24,3 +24,6 @@ void poller_deliver_fetch_pieces(request_t *request, esp_http_client_handle_t cl
 void poller_deliver_failure_to(const char *app_name, int poll_number, bool wants_values, int why,
                                bool only_on_screen);
 void poller_deliver_failure(const char *app_name, int poll_number, bool wants_values, int why);
+
+/* Checks terminal delivery before retaining the connection. */
+bool poller_deliver_was_received(void);

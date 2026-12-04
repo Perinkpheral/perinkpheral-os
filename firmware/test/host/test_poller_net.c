@@ -86,6 +86,76 @@ static bool                     refuse_rest;
 static int                      delivered_pieces, last_flags, header_deliveries;
 static bool                     delivered_closing, refuse_headers;
 
+static int          clients_alive;
+static bool         persistent_connection;
+static int          opens, client_inits, closes, test_socket = -1;
+static int          transport_count;
+static bool         stale_open, stale_headers, partial_headers, change_during_delivery;
+static bool         completed_header, expire_open, fail_fresh, lost_answer;
+static int          shutdowns;
+static int64_t      stale_wait_ms, fresh_deadline_ms;
+static int          fresh_timeout_ms;
+static char         client_url[APP_URL_MAX + 1];
+static app_header_t client_headers[APP_HEADERS_MAX + 4];
+static int          client_header_count;
+static const char  *next_location;
+
+int esp_transport_get_socket(esp_transport_handle_t transport)
+{
+    (void)transport;
+    return test_socket;
+}
+int __real_esp_transport_read(esp_transport_handle_t transport, char *bytes, int size, int timeout)
+{
+    (void)transport;
+    (void)bytes;
+    (void)size;
+    (void)timeout;
+    return transport_count;
+}
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t client, const char *url)
+{
+    (void)client;
+    strlcpy(client_url, url, sizeof client_url);
+    return ESP_OK;
+}
+esp_err_t esp_http_client_set_method(esp_http_client_handle_t client, esp_http_client_method_t method)
+{
+    (void)client;
+    active_client.method = method;
+    return ESP_OK;
+}
+esp_err_t esp_http_client_set_user_data(esp_http_client_handle_t client, void *data)
+{
+    (void)client;
+    active_client.user_data = data;
+    return ESP_OK;
+}
+esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t client, const char *data, int length)
+{
+    (void)client;
+    CHECK(data == NULL && length == 0);
+    return ESP_OK;
+}
+esp_err_t esp_http_client_delete_all_headers(esp_http_client_handle_t client)
+{
+    (void)client;
+    client_header_count = 0;
+    return ESP_OK;
+}
+esp_err_t esp_http_client_get_header(esp_http_client_handle_t client, const char *name, char **value)
+{
+    (void)client;
+    CHECK_STR(name, "Host");
+    *value = "example.test";
+    return ESP_OK;
+}
+bool esp_http_client_is_persistent_connection(esp_http_client_handle_t client)
+{
+    (void)client;
+    return persistent_connection;
+}
+
 SemaphoreHandle_t xSemaphoreCreateMutex(void)
 {
     return &mutex_taken;
@@ -125,9 +195,8 @@ esp_err_t esp_timer_start_once(esp_timer_handle_t timer, uint64_t delay)
 }
 int test_shutdown(int socket, int how)
 {
-    (void)socket;
-    (void)how;
-    CHECK(false);
+    CHECK(socket == test_socket && how == SHUT_RDWR);
+    shutdowns++;
     return 0;
 }
 const char *esp_err_to_name(esp_err_t error)
@@ -145,20 +214,49 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
     if (fail_client_init) {
         return NULL;
     }
-    CHECK_STR(config->url, "https://example.test/file");
+    CHECK(clients_alive == 0);
+    clients_alive++;
+    client_inits++;
+    strlcpy(client_url, config->url, sizeof client_url);
     active_client = *config;
     return &response_status;
 }
 esp_err_t esp_http_client_open(esp_http_client_handle_t client, int length)
 {
-    (void)client;
+    opens++;
     CHECK(length == 0);
+    if (expire_open && opens == 2) {
+        clock_ms = s_cut.by_ms;
+        abort_if_late(NULL);
+        return ESP_FAIL;
+    }
+    if (opens == 3) {
+        fresh_deadline_ms = s_cut.by_ms;
+        fresh_timeout_ms = active_client.timeout_ms;
+    }
+    if (fail_fresh && opens == 3) {
+        return ESP_FAIL;
+    }
+    if (next_location != NULL && opens > 1) {
+        response_status = 200;
+    }
+    if (stale_open && opens == 2) {
+        /* IDF closes internally when sending request headers fails. */
+        esp_http_client_close(client);
+        return ESP_FAIL;
+    }
+    if (active_client.event_handler && opens == client_inits) {
+        esp_http_client_event_t event = { .event_id = HTTP_EVENT_ON_CONNECTED,
+                                          .client = client,
+                                          .user_data = active_client.user_data };
+        active_client.event_handler(&event);
+    }
     return fail_open ? open_error : ESP_OK;
 }
 int esp_http_client_get_socket(esp_http_client_handle_t client)
 {
     (void)client;
-    return -1;
+    return test_socket;
 }
 static void reply_header(char *name, char *value)
 {
@@ -171,6 +269,18 @@ static void reply_header(char *name, char *value)
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client)
 {
     (void)client;
+    if (stale_headers && opens == 2) {
+        clock_ms += stale_wait_ms;
+        if (completed_header) {
+            reply_header("Content-Type", "application/json");
+        }
+        if (partial_headers) {
+            transport_count = 1;
+            char byte;
+            CHECK(__wrap_esp_transport_read(NULL, &byte, 1, 1) == 1);
+        }
+        return ESP_FAIL;
+    }
     if (header_failure != 0) {
         return header_failure;
     }
@@ -213,8 +323,11 @@ int esp_http_client_read(esp_http_client_handle_t client, char *bytes, int capac
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client)
 {
     (void)client;
+    CHECK(clients_alive == 1);
+    clients_alive--;
     cleanups++;
     CHECK(s_cut.socket == -1);
+    esp_http_client_close(client);
     return ESP_OK;
 }
 esp_http_client_transport_t esp_http_client_get_transport_type(esp_http_client_handle_t client)
@@ -225,7 +338,11 @@ esp_http_client_transport_t esp_http_client_get_transport_type(esp_http_client_h
 esp_err_t esp_http_client_set_redirection(esp_http_client_handle_t client)
 {
     (void)client;
-    return ESP_FAIL;
+    if (next_location == NULL) {
+        return ESP_FAIL;
+    }
+    strlcpy(client_url, next_location, sizeof client_url);
+    return ESP_OK;
 }
 esp_err_t esp_http_client_clear_response_buffer(esp_http_client_handle_t client)
 {
@@ -234,21 +351,29 @@ esp_err_t esp_http_client_clear_response_buffer(esp_http_client_handle_t client)
 }
 esp_err_t esp_http_client_close(esp_http_client_handle_t client)
 {
-    (void)client;
+    if (active_client.event_handler != NULL) {
+        esp_http_client_event_t event = { .event_id = HTTP_EVENT_DISCONNECTED,
+                                          .client = client,
+                                          .user_data = active_client.user_data };
+        active_client.event_handler(&event);
+    }
+    CHECK(s_cut.socket == -1);
+    closes++;
     return ESP_OK;
 }
 esp_err_t esp_http_client_get_url(esp_http_client_handle_t client, char *url, int capacity)
 {
     (void)client;
-    (void)url;
-    (void)capacity;
-    return ESP_FAIL;
+    strlcpy(url, client_url, (size_t)capacity);
+    return ESP_OK;
 }
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *name, const char *value)
 {
     (void)client;
-    (void)name;
-    (void)value;
+    CHECK(client_header_count < (int)(sizeof client_headers / sizeof *client_headers));
+    app_header_t *header = &client_headers[client_header_count++];
+    strlcpy(header->name, name, sizeof header->name);
+    strlcpy(header->value, value != NULL ? value : "", sizeof header->value);
     return header_error;
 }
 esp_err_t esp_http_client_delete_header(esp_http_client_handle_t client, const char *name)
@@ -266,7 +391,7 @@ int esp_http_client_write(esp_http_client_handle_t client, const char *bytes, in
 esp_err_t esp_http_client_set_timeout_ms(esp_http_client_handle_t client, int timeout)
 {
     (void)client;
-    (void)timeout;
+    active_client.timeout_ms = timeout;
     return ESP_OK;
 }
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client)
@@ -392,6 +517,15 @@ static bool take(void *context, const uint8_t *piece, size_t length)
 
 static void reset(void)
 {
+    poller_session_close_connection();
+    CHECK(clients_alive == 0);
+    persistent_connection = false;
+    opens = client_inits = closes = client_header_count = 0;
+    test_socket = -1;
+    stale_open = stale_headers = partial_headers = change_during_delivery = false;
+    completed_header = expire_open = fail_fresh = lost_answer = false;
+    stale_wait_ms = shutdowns = 0;
+    next_location = NULL;
     fail_request_allocation = fail_list_allocation = fail_client_init = fail_manifest = false;
     json_allocations = fail_json_at = 0;
     json_only_authorization = in_host_loop = false;
@@ -440,6 +574,9 @@ static bool                deliver(const char *name, const app_delivery_t *answe
         CHECK(answer_format(0, answer->headers, answer->response) == HOST_FORMAT_JSON);
         header_deliveries++;
         return !refuse_headers;
+    }
+    if (change_during_delivery) {
+        poller_session_invalidate();
     }
     delivered_pieces++;
     delivered_closing = answer->is_closing;
@@ -876,10 +1013,173 @@ static void test_certificate_admission(void)
     CHECK(certificate_parse_calls == before);
 }
 
+static void connection_request(const char *app, const char *url, const char *header)
+{
+    request_t *request = calloc(1, sizeof *request);
+    CHECK(request != NULL);
+    if (request == NULL) {
+        return;
+    }
+    strlcpy(request->poll.url, url, sizeof request->poll.url);
+    if (header != NULL) {
+        request->poll.header_count = 1;
+        strlcpy(request->poll.headers[0].name, "Authorization", sizeof request->poll.headers[0].name);
+        strlcpy(request->poll.headers[0].value, header, sizeof request->poll.headers[0].value);
+    }
+    body_bytes = 12;
+    poller_session_perform(request, app, 16, HOST_HTTP_GET, NULL, 0, false);
+    free(request);
+}
+
+static bool test_answer_was_delivered(void)
+{
+    return !lost_answer;
+}
+
+static void connection_tests(void)
+{
+    reset();
+    persistent_connection = true;
+    test_socket = 42;
+    connection_request("probe", "https://example.test/file", "first-token");
+    CHECK(cleanups == 0 && s_kept.client != NULL && s_cut.socket == -1);
+    CHECK(active_client.user_data == NULL);
+    CHECK(poller_session_connection_left_ms() == KEEP_CONNECTION_MS);
+    clock_ms += 1000;
+    connection_request("probe", "https://example.test/next?q=1", NULL);
+    CHECK(client_inits == 1 && opens == 2 && cleanups == 0);
+    CHECK_STR(client_url, "https://example.test/next?q=1");
+    CHECK(client_header_count == 2);
+    CHECK_STR(client_headers[0].name, "Host");
+    CHECK_STR(client_headers[1].name, "User-Agent");
+    CHECK(active_client.timeout_ms == REQUEST_TIMEOUT_MS && active_client.method == HTTP_METHOD_GET);
+    clock_ms += KEEP_CONNECTION_MS - 1;
+    CHECK(poller_session_connection_left_ms() == 1 && cleanups == 0);
+    clock_ms++;
+    CHECK(poller_session_connection_left_ms() == -1 && cleanups == 1);
+
+    for (int stale = 0; stale < 4; stale++) {
+        reset();
+        persistent_connection = true;
+        test_socket = 42;
+        connection_request("probe", "https://example.test/file", NULL);
+        stale_open = stale == 0;
+        stale_headers = stale != 0;
+        partial_headers = stale == 2;
+        completed_header = stale == 3;
+        bool started = partial_headers || completed_header;
+        int  before = delivered_pieces;
+        connection_request("probe", "https://example.test/file", NULL);
+        CHECK(delivered_pieces == before + 1);
+        CHECK(client_inits == (started ? 1 : 2));
+        CHECK(opens == (started ? 2 : 3));
+        CHECK(delivered_status == (started ? HOST_FAILED_NO_ANSWER : 200));
+        CHECK(s_cut.socket == -1);
+    }
+    for (int cause = 0; cause < 6; cause++) {
+        reset();
+        persistent_connection = true;
+        test_socket = 42;
+        connection_request("probe", "https://example.test/file", NULL);
+        if (cause == 0) {
+            poller_session_invalidate();
+        }
+        if (cause == 1) {
+            online = false;
+        }
+        if (cause < 2) {
+            CHECK(poller_session_connection_left_ms() == -1 && cleanups == 1);
+        } else if (cause == 2) {
+            connection_request("other", "https://example.test/file", NULL);
+            CHECK(cleanups == 1 && client_inits == 2);
+        } else if (cause == 3) {
+            connection_request("probe", "http://example.test:443/file", NULL);
+            CHECK(cleanups == 1 && client_inits == 2);
+        } else if (cause == 4) {
+            change_during_delivery = true;
+            connection_request("probe", "https://example.test/file", NULL);
+            CHECK(s_kept.client == NULL && cleanups == 1);
+        } else {
+            int status;
+            poller_session_fetch("https://example.test/file", 100, take, &received, &status);
+            CHECK(cleanups == 2 && s_kept.client == NULL);
+        }
+    }
+    for (int failure = 0; failure < 5; failure++) {
+        reset();
+        persistent_connection = true;
+        test_socket = 42;
+        connection_request("probe", "https://example.test/file", NULL);
+        if (failure == 0) {
+            expire_open = true;
+        }
+        if (failure == 1) {
+            stale_headers = fail_fresh = true;
+        }
+        if (failure == 2) {
+            stale_headers = true;
+            stale_wait_ms = REQUEST_WITH_REDIRECTS_MS - 1;
+        }
+        if (failure == 3) {
+            complete_body = false;
+        }
+        if (failure == 4) {
+            lost_answer = true;
+        }
+        int deliveries_before = delivered_pieces;
+        connection_request("probe", "https://example.test/file", NULL);
+        CHECK(delivered_pieces == deliveries_before + 1);
+        CHECK(s_cut.socket == -1);
+        if (failure == 0) {
+            CHECK(shutdowns == 1 && opens == 2 && client_inits == 1);
+            CHECK(s_kept.client == NULL);
+        } else if (failure == 1) {
+            CHECK(opens == 3 && client_inits == 2 && s_kept.client == NULL);
+        } else if (failure == 2) {
+            CHECK(opens == 3 && client_inits == 2 && fresh_timeout_ms == 1);
+            CHECK(fresh_deadline_ms == REQUEST_WITH_REDIRECTS_MS);
+        } else {
+            CHECK(s_kept.client == NULL);
+        }
+    }
+    reset();
+    persistent_connection = true;
+    test_socket = 42;
+    mock_success = mock_picked = true;
+    body_bytes = sizeof MOCK_BODY - 1;
+    CHECK(!poll_failure(true));
+    CHECK(s_kept.client != NULL && cleanups == 0 && delivered_replies == 1);
+    body_bytes = sizeof MOCK_BODY - 1;
+    CHECK(!poll_failure(true));
+    CHECK(client_inits == 1 && opens == 2 && delivered_replies == 2);
+    reset();
+    persistent_connection = true;
+    response_status = 301;
+    next_location = "https://example.test/redirected";
+    connection_request("probe", "https://example.test/file", "token");
+    CHECK(opens == 2 && cleanups == 1 && s_kept.client == NULL);
+    reset();
+    persistent_connection = true;
+    refuse_rest = true;
+    body_bytes = HOST_DATA_CHUNK_MAX * 3;
+    request_t *request = calloc(1, sizeof *request);
+    CHECK(request != NULL);
+    if (request == NULL) {
+        return;
+    }
+    strlcpy(request->poll.url, "https://example.test/file", sizeof request->poll.url);
+    poller_session_perform(request, "probe", 16, HOST_HTTP_GET, NULL, 0, false);
+    CHECK(s_kept.client == NULL && cleanups == 1);
+    free(request);
+    reset();
+}
+
 int main(void)
 {
     test_certificate_admission();
-    const poller_net_host_t host = { .deliver = deliver, .retry_after = record_retry_after };
+    const poller_net_host_t host = { .deliver = deliver,
+                                     .retry_after = record_retry_after,
+                                     .answer_was_delivered = test_answer_was_delivered };
     poller_net_start(&host);
     test_pick_mime_and_lengths();
     test_poll_memory_failures();
@@ -928,5 +1228,6 @@ int main(void)
     fail_open = true;
     CHECK(!fetch(4096, &status));
     CHECK(status == 0 && read_calls == 0);
+    connection_tests();
     REPORT();
 }

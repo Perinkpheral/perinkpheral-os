@@ -283,6 +283,8 @@ bool app_manifest_poll_matches(const app_poll_t *poll, const char *item, const c
 /* Whether two http or https URLs name the same host and port (an unwritten port is the scheme's
  * own, and http and https of one name are one host): what a redirect is measured against. */
 bool app_manifest_is_same_host(const char *url, const char *other_url);
+/* Same scheme, case-insensitive host name and effective port; invalid URLs never match. */
+bool app_manifest_is_same_origin(const char *url, const char *other_url);
 
 /* App headers stay on the original host, and a hop from HTTPS may
  * carry them only to HTTPS. Call with the current hop's scheme. */

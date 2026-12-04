@@ -12,7 +12,7 @@ idf_component_register(SRCS ${srcs}
                        REQUIRES appconf appstore appsys board deadlines epd gfx input net qr ui wasm3 words
                               nvs_flash esp_partition esp_hw_support esp_system esp_timer esp_pm
                               app_update esp_app_format esp_driver_usb_serial_jtag
-                              esp_http_server esp_http_client mbedtls)
+                              esp_http_server esp_http_client tcp_transport mbedtls)
 
 # The page is made of its parts (web/page.html, style.css, js/), put together
 # by tools/perinkpheral page, and goes into the firmware packed - and to the
@@ -56,6 +56,8 @@ endforeach()
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u image_layout")
 # crash_note.c records a panic before the system handler runs.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
+# Observe partial response headers before allowing a stale-connection retry.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_transport_read")
 
 # The image of the "apps" partition, which only a first flash writes: the
 # applications firmware/preinstalled.properties names, as the catalog

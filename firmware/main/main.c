@@ -129,6 +129,8 @@ static void on_wifi_changed(void)
             notified_generation = status.connection_generation;
             app_host_notify_network_up();
         }
+    } else {
+        poller_network_is_down();
     }
     status_check();
 }

@@ -409,6 +409,17 @@ static void *run_waiting_task(void *argument)
     return NULL;
 }
 
+void poller_net_invalidate(void)
+{
+}
+void poller_net_close_connection(void)
+{
+}
+int64_t poller_net_connection_left_ms(void)
+{
+    return -1;
+}
+
 int poller_net_poll(const char *name, int poll, int item, int *method, bool *network_failed)
 {
     (void)item;

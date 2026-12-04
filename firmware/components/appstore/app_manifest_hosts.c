@@ -108,6 +108,14 @@ bool app_manifest_is_same_host(const char *url, const char *other_url)
            (host.port == other.port || (is_scheme_port(host.port) && is_scheme_port(other.port)));
 }
 
+bool app_manifest_is_same_origin(const char *url, const char *other_url)
+{
+    host_t host, other;
+    return host_in_url(url, &host) && host_in_url(other_url, &other) &&
+           manifest_starts_with(url, "https://") == manifest_starts_with(other_url, "https://") &&
+           host.port == other.port && is_same_name(&host, &other);
+}
+
 bool app_manifest_redirect_keeps_headers(const char *first_url, const char *next_url, bool from_https)
 {
     return app_manifest_is_same_host(first_url, next_url) &&

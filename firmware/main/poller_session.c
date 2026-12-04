@@ -9,12 +9,14 @@
 
 #include <errno.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <time.h>
 
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_transport.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "lwip/sockets.h"
@@ -35,6 +37,7 @@ static const char *SESSION_TAG = "poller";
 
 #define REQUEST_TIMEOUT_MS        15000
 #define REQUEST_WITH_REDIRECTS_MS (2 * REQUEST_TIMEOUT_MS) /* the request and its redirects */
+#define KEEP_CONNECTION_MS        3000
 #define USER_AGENT                "perinkpheral"
 #define FIRMWARE_WITHIN_MS        (5 * MS_PER_MINUTE)
 
@@ -105,6 +108,26 @@ static void stop_watchdog(void)
     esp_timer_stop(s_cut.timer);
 }
 
+/* Header events omit partial headers and the status line. Observe decrypted transport
+ * reads so a stale-connection retry never repeats a request after any response byte.
+ * The linker wrapper passes every other transport through unchanged. */
+static bool s_response_started;
+int __real_esp_transport_read(esp_transport_handle_t transport, char *buffer, int length, int timeout_ms);
+int __wrap_esp_transport_read(esp_transport_handle_t transport, char *buffer, int length, int timeout_ms)
+{
+    bool watched = false;
+    if (s_cut.lock != NULL) {
+        xSemaphoreTake(s_cut.lock, portMAX_DELAY);
+        watched = s_cut.socket >= 0 && s_cut.socket == esp_transport_get_socket(transport);
+        xSemaphoreGive(s_cut.lock);
+    }
+    int count = __real_esp_transport_read(transport, buffer, length, timeout_ms);
+    if (watched && count > 0) {
+        s_response_started = true;
+    }
+    return count;
+}
+
 static bool is_late(void)
 {
     return poller_session_now_ms() >= s_cut.by_ms;
@@ -138,8 +161,21 @@ static const esp_http_client_method_t METHODS[] = {
 
 static esp_err_t on_http_event(esp_http_client_event_t *event)
 {
-    request_t          *request = event->user_data;
+    /* These events precede the client's own writes and closes, including open()'s
+     * write-error close. An idle client has no request target. */
+    if (event->event_id == HTTP_EVENT_DISCONNECTED) {
+        poller_session_unwatch();
+    } else if (event->event_id == HTTP_EVENT_ON_CONNECTED) {
+        watch_socket(event->client);
+    }
+    request_t *request = event->user_data;
+    if (request == NULL) {
+        return ESP_OK;
+    }
     host_answer_info_t *response = &request->response;
+    if (event->event_id == HTTP_EVENT_ON_HEADER || event->event_id == HTTP_EVENT_ON_DATA) {
+        s_response_started = true;
+    }
     if (event->event_id == HTTP_EVENT_ON_HEADER) {
         if (!request->response_time_captured) {
             request->response_time = (int64_t)time(NULL);
@@ -153,7 +189,7 @@ static esp_err_t on_http_event(esp_http_client_event_t *event)
 
 /* Certificate authorities of an application: "certificates" in its manifest, files of its
  * package. They apply to its own requests only, are loaded for the request under way and
- * freed after it. Requests run one at a time, so one chain exists at a time. A chain they
+ * freed with its connection. Requests run one at a time, so one chain exists at a time. A chain they
  * do not vouch for is still judged by the esp_crt_bundle check, which runs after them. */
 static mbedtls_x509_crt s_trusted;
 static bool             s_has_trusted;
@@ -222,6 +258,54 @@ static esp_err_t attach_trust(void *conf)
     return err;
 }
 
+/* Only the poller's task touches the kept client and its trust. Other tasks invalidate
+ * a generation and wake the owner; an active request cannot keep its old trust. */
+static atomic_uint s_connection_generation;
+static struct {
+    esp_http_client_handle_t client;
+    char                     app[APP_NAME_MAX + 1];
+    char                     url[APP_URL_MAX + 1];
+    int64_t                  until_ms;
+    unsigned                 generation;
+} s_kept;
+/* The default Host header is copied before application headers can override it. */
+static char *s_host_header;
+
+void poller_session_invalidate(void)
+{
+    atomic_fetch_add(&s_connection_generation, 1);
+}
+
+static void cleanup_client(esp_http_client_handle_t client)
+{
+    stop_watchdog();
+    esp_http_client_cleanup(client);
+    free(s_host_header);
+    s_host_header = NULL;
+    trust_clear();
+}
+
+void poller_session_close_connection(void)
+{
+    if (s_kept.client != NULL) {
+        cleanup_client(s_kept.client);
+        s_kept.client = NULL;
+    }
+}
+
+int64_t poller_session_connection_left_ms(void)
+{
+    if (s_kept.client == NULL) {
+        return -1;
+    }
+    int64_t left_ms = s_kept.until_ms - poller_session_now_ms();
+    if (left_ms <= 0 || !wifi_is_online() || s_kept.generation != atomic_load(&s_connection_generation)) {
+        poller_session_close_connection();
+        return -1;
+    }
+    return left_ms;
+}
+
 /* The main event loop is the sole writer of application KV values. Expanding the URL,
  * authorizing it and expanding headers and body in one call gives the request one
  * settings snapshot, including multi-key page saves. */
@@ -252,15 +336,46 @@ static void prepare_in_host_loop(void *argument)
                                                                 : HOST_FAILED_NOT_READY;
 }
 
-static int prepare(request_t *request, const char *app_name, int method, bool only_listed_hosts,
-                   esp_http_client_handle_t *client)
+static int configure_client(request_t *request, int method, esp_http_client_handle_t client)
 {
-    request->app_name = app_name;
-    preparation_t preparation = { .request = request, .only_listed_hosts = only_listed_hosts };
-    events_call_blocking(prepare_in_host_loop, &preparation);
-    if (preparation.failure != 0) {
-        return preparation.failure;
+    /* set_url retains headers and URL credentials. Credentials are excluded by the
+     * pure origin check; replace every header, including defaults overridden by an app. */
+    poller_session_unwatch();
+    esp_err_t err = esp_http_client_set_url(client, request->url);
+    if (err == ESP_OK) {
+        err = esp_http_client_set_method(client, METHODS[method]);
     }
+    if (err == ESP_OK) {
+        err = esp_http_client_set_user_data(client, request);
+    }
+    if (err == ESP_OK) {
+        err = esp_http_client_set_timeout_ms(client, REQUEST_TIMEOUT_MS);
+    }
+    if (err == ESP_OK) {
+        err = esp_http_client_clear_response_buffer(client);
+    }
+    if (err == ESP_OK) {
+        err = esp_http_client_set_post_field(client, NULL, 0);
+    }
+    if (err == ESP_OK) {
+        err = esp_http_client_delete_all_headers(client);
+    }
+    if (err == ESP_OK) {
+        err = esp_http_client_set_header(client, "Host", s_host_header);
+    }
+    if (err == ESP_OK) {
+        err = esp_http_client_set_header(client, "User-Agent", USER_AGENT);
+    }
+    for (int i = 0; err == ESP_OK && i < request->poll.header_count; i++) {
+        const app_header_t *header = &request->poll.headers[i];
+        err = esp_http_client_set_header(client, header->name, header->value);
+    }
+    return err == ESP_OK ? 0 : err == ESP_ERR_NO_MEM ? HOST_FAILED_NO_MEMORY : HOST_FAILED_NOT_READY;
+}
+
+static int new_client(request_t *request, int method, esp_http_client_handle_t *client)
+{
+    trust_of(request->app_name);
     esp_http_client_config_t config = {
         .url = request->url,
         .method = METHODS[method],
@@ -273,18 +388,45 @@ static int prepare(request_t *request, const char *app_name, int method, bool on
     };
     *client = esp_http_client_init(&config);
     if (*client == NULL) {
+        trust_clear();
         return HOST_FAILED_NO_MEMORY;
     }
-    for (int i = 0; i < request->poll.header_count; i++) {
-        const app_header_t *header = &request->poll.headers[i];
-        esp_err_t           result = esp_http_client_set_header(*client, header->name, header->value);
-        if (result != ESP_OK) {
-            esp_http_client_cleanup(*client);
-            *client = NULL;
-            return result == ESP_ERR_NO_MEM ? HOST_FAILED_NO_MEMORY : HOST_FAILED_NOT_READY;
-        }
+    char     *host = NULL;
+    esp_err_t err = esp_http_client_get_header(*client, "Host", &host);
+    s_host_header = err == ESP_OK && host != NULL ? strdup(host) : NULL;
+    int failure = s_host_header == NULL ? HOST_FAILED_NO_MEMORY : configure_client(request, method, *client);
+    if (failure != 0) {
+        cleanup_client(*client);
+        *client = NULL;
     }
-    return 0;
+    return failure;
+}
+
+static int prepare(request_t *request, const char *app_name, int method, int body_length,
+                   bool only_listed_hosts, esp_http_client_handle_t *client, bool *reused)
+{
+    request->app_name = app_name;
+    preparation_t preparation = { .request = request, .only_listed_hosts = only_listed_hosts };
+    events_call_blocking(prepare_in_host_loop, &preparation);
+    if (preparation.failure != 0) {
+        poller_session_close_connection();
+        return preparation.failure;
+    }
+    bool has_body = only_listed_hosts ? body_length > 0 : request->poll.body[0] != '\0';
+    if (!has_body && poller_session_connection_left_ms() >= 0 &&
+        poll_connection_may_reuse(s_kept.app, s_kept.url, app_name, method, request->url)) {
+        *client = s_kept.client;
+        s_kept.client = NULL;
+        *reused = true;
+        int failure = configure_client(request, method, *client);
+        if (failure != 0) {
+            cleanup_client(*client);
+            *client = NULL;
+        }
+        return failure;
+    }
+    poller_session_close_connection();
+    return new_client(request, method, client);
 }
 
 /* Reads up to a whole piece; less only at the end of the answer.
@@ -394,23 +536,15 @@ static int failure_reason(esp_http_client_handle_t client, esp_err_t err)
 /* Makes the request described by request->poll and delivers the answer to the
  * application under `number`. `only_listed_hosts`: a request of the application's own,
  * which a redirect must not take out of its manifest's "hosts". */
-static void send_request(request_t *request, const char *app_name, int number, int method,
-                         const uint8_t *body, int body_length, bool only_listed_hosts);
-
 void poller_session_perform(request_t *request, const char *app_name, int number, int method,
                             const uint8_t *body, int body_length, bool only_listed_hosts)
 {
-    trust_of(app_name);
-    send_request(request, app_name, number, method, body, body_length, only_listed_hosts);
-    trust_clear();
-}
-
-static void send_request(request_t *request, const char *app_name, int number, int method,
-                         const uint8_t *body, int body_length, bool only_listed_hosts)
-{
     bool                     wants_values = request->poll.pick_count > 0;
     esp_http_client_handle_t client = NULL;
-    int preparation_failure = prepare(request, app_name, method, only_listed_hosts, &client);
+    unsigned                 generation = atomic_load(&s_connection_generation);
+    bool                     reused = false, retried = false;
+    int preparation_failure = prepare(request, app_name, method, body_length, only_listed_hosts, &client,
+                                      &reused);
     if (preparation_failure != 0) {
         /* Usually a setting not set yet; the failure is delivered so that the application can
          * show what it waits for. */
@@ -425,6 +559,11 @@ static void send_request(request_t *request, const char *app_name, int number, i
         body = (const uint8_t *)request->poll.body;
         body_length = (int)strlen(request->poll.body);
     }
+    s_response_started = false;
+    /* Reused clients emit no ON_CONNECTED; watch before open() sends the headers. */
+    if (reused) {
+        watch_socket(client);
+    }
     esp_err_t err = esp_http_client_open(client, body_length);
     if (err == ESP_OK) {
         watch_socket(client);
@@ -438,6 +577,31 @@ static void send_request(request_t *request, const char *app_name, int number, i
         err = headers_or_why_not(client, request);
         http_status = esp_http_client_get_status_code(client);
     }
+    if (reused && body_length == 0 && (err != ESP_OK || http_status <= 0) && !s_response_started &&
+        !is_late() && wifi_is_online() && generation == atomic_load(&s_connection_generation)) {
+        /* Nothing was received or delivered. A fresh handle removes the stale socket
+         * and all parser/error state; both attempts share the original deadline. */
+        retried = true;
+        int64_t by_ms = s_cut.by_ms;
+        cleanup_client(client);
+        int failure = new_client(request, method, &client);
+        if (failure != 0) {
+            poller_deliver_failure(app_name, number, wants_values, failure);
+            return;
+        }
+        int64_t left_ms = by_ms - poller_session_now_ms();
+        poller_session_abort_at(by_ms);
+        esp_http_client_set_timeout_ms(
+            client, (int)(left_ms < REQUEST_TIMEOUT_MS ? (left_ms > 0 ? left_ms : 1) : REQUEST_TIMEOUT_MS));
+        err = left_ms > 0 ? esp_http_client_open(client, 0) : ESP_ERR_TIMEOUT;
+        http_status = 0;
+        if (err == ESP_OK) {
+            watch_socket(client);
+            err = headers_or_why_not(client, request);
+            http_status = esp_http_client_get_status_code(client);
+        }
+    }
+    bool redirected = false;
     /* Only requests that can be repeated unchanged: a body is not sent twice. */
     bool is_refused = false;
     for (int hop = 0; err == ESP_OK && method == HOST_HTTP_GET && poll_transport_is_redirect(http_status) &&
@@ -451,6 +615,7 @@ static void send_request(request_t *request, const char *app_name, int number, i
             is_refused = true;
             break;
         }
+        redirected = true;
         /* The hops share one request's deadline: a chain of slow servers must not hold the
          * radio for four deadlines. */
         int64_t left_ms = REQUEST_WITH_REDIRECTS_MS - (poller_session_now_ms() - started_ms);
@@ -511,23 +676,47 @@ static void send_request(request_t *request, const char *app_name, int number, i
             poller_deliver_fetch_pieces(request, client, app_name, number, http_status);
         }
         bool is_ok = http_status >= HTTP_OK_FIRST && http_status <= HTTP_OK_LAST;
-        ESP_LOG_LEVEL(is_ok ? ESP_LOG_INFO : ESP_LOG_WARN, SESSION_TAG, "%s/%d: HTTP %d in %d ms", app_name,
-                      number, http_status, (int)(poller_session_now_ms() - started_ms));
+        ESP_LOG_LEVEL(is_ok ? ESP_LOG_INFO : ESP_LOG_WARN, SESSION_TAG, "%s/%d: HTTP %d in %d ms%s", app_name,
+                      number, http_status, (int)(poller_session_now_ms() - started_ms),
+                      retried  ? " (kept connection, fresh retry)"
+                      : reused ? " (kept connection)"
+                               : "");
     }
     stop_watchdog();
-    esp_http_client_cleanup(client);
+    poll_connection_result_t result = {
+        .method = body_length == 0 ? method : -1,
+        .complete = esp_http_client_is_complete_data_received(client),
+        .delivered = request->answer_complete && poller_deliver_was_received(),
+        .transport_error = err != ESP_OK || is_late(),
+        .redirected = redirected || is_refused,
+        .persistent = esp_http_client_is_persistent_connection(client),
+        .online = wifi_is_online(),
+    };
+    if (poll_connection_may_keep(&result) && generation == atomic_load(&s_connection_generation)) {
+        esp_http_client_clear_response_buffer(client);
+        esp_http_client_set_user_data(client, NULL);
+        s_kept.client = client;
+        strlcpy(s_kept.app, app_name, sizeof s_kept.app);
+        strlcpy(s_kept.url, request->url, sizeof s_kept.url);
+        s_kept.generation = generation;
+        s_kept.until_ms = poller_session_now_ms() + KEEP_CONNECTION_MS;
+    } else {
+        cleanup_client(client);
+    }
 }
 
 #define FETCH_HEADER_BYTES 4096
 bool poller_session_fetch(const char *url, size_t max_bytes, poller_net_take_fn take, void *context,
                           int *http_status)
 {
+    poller_session_close_connection();
     *http_status = 0;
     static uint8_t           piece[HOST_DATA_CHUNK_MAX]; /* only this task fetches */
     esp_http_client_config_t config = {
         .url = url,
         .timeout_ms = REQUEST_TIMEOUT_MS,
         .crt_bundle_attach = esp_crt_bundle_attach,
+        .event_handler = on_http_event,
         .user_agent = USER_AGENT,
         /* A release file sits behind a redirect to an address over a kilobyte long; a
          * header has to fit in one piece. */

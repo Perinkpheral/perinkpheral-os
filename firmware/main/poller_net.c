@@ -28,6 +28,21 @@ void poller_net_start(const poller_net_host_t *host)
     poller_session_start();
 }
 
+void poller_net_invalidate(void)
+{
+    poller_session_invalidate();
+}
+
+void poller_net_close_connection(void)
+{
+    poller_session_close_connection();
+}
+
+int64_t poller_net_connection_left_ms(void)
+{
+    return poller_session_connection_left_ms();
+}
+
 /* Resolves {{key}} of a poll from the application's own store. */
 bool poller_net_setting_of(void *context, const char *key, char *value, size_t value_size)
 {

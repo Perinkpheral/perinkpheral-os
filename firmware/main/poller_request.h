@@ -24,4 +24,5 @@ typedef struct {
     const char *app_name;
     char        item[APP_LIST_ITEM_MAX + 1];
     bool        network_failed;
+    bool        answer_complete; /* read to the end and delivered without a transport error */
 } request_t;

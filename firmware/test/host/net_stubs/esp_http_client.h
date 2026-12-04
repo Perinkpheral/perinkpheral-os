@@ -25,12 +25,16 @@ typedef enum {
     HTTP_METHOD_PROPFIND,
     HTTP_METHOD_REPORT
 } esp_http_client_method_t;
-#define HTTP_EVENT_ON_HEADER 1
+#define HTTP_EVENT_ON_HEADER    1
+#define HTTP_EVENT_ON_CONNECTED 2
+#define HTTP_EVENT_DISCONNECTED 3
+#define HTTP_EVENT_ON_DATA      4
 typedef struct {
-    void *user_data;
-    int   event_id;
-    char *header_key;
-    char *header_value;
+    void                    *user_data;
+    esp_http_client_handle_t client;
+    int                      event_id;
+    char                    *header_key;
+    char                    *header_value;
 } esp_http_client_event_t;
 typedef struct {
     const char              *url;
@@ -71,3 +75,11 @@ bool      esp_http_client_is_complete_data_received(esp_http_client_handle_t cli
 int64_t   esp_http_client_get_content_length(esp_http_client_handle_t client);
 int esp_http_client_get_and_clear_last_tls_error(esp_http_client_handle_t client, int *error, int *flags);
 int esp_http_client_get_errno(esp_http_client_handle_t client);
+
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t client, const char *url);
+esp_err_t esp_http_client_set_method(esp_http_client_handle_t client, esp_http_client_method_t method);
+esp_err_t esp_http_client_set_user_data(esp_http_client_handle_t client, void *data);
+esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t client, const char *data, int length);
+esp_err_t esp_http_client_delete_all_headers(esp_http_client_handle_t client);
+esp_err_t esp_http_client_get_header(esp_http_client_handle_t client, const char *name, char **value);
+bool      esp_http_client_is_persistent_connection(esp_http_client_handle_t client);

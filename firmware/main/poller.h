@@ -40,6 +40,7 @@ void poller_check(void);
 
 /* The network is back: retries requested transport failures. */
 void poller_network_is_back(void);
+void poller_network_is_down(void);
 
 /* Takes the new list of installed applications. State of applications still installed
  * stays, state of removed ones is dropped, polls of new ones are scheduled. Main event

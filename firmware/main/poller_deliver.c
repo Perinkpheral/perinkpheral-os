@@ -18,6 +18,11 @@ void poller_deliver_start(const poller_net_host_t *host)
     s_host = host;
 }
 
+bool poller_deliver_was_received(void)
+{
+    return s_host->answer_was_delivered == NULL || s_host->answer_was_delivered();
+}
+
 void poller_deliver_retry_after(int seconds)
 {
     s_host->retry_after(seconds);
@@ -92,8 +97,7 @@ void poller_deliver_set_item(int item)
     s_item = item;
 }
 
-/* Reads the answer to its end and closes the connection before calling the application:
- * an application off the screen would otherwise be loaded next to an open TLS session. */
+/* Reads picked values to the end. Failed answers release TLS before background delivery. */
 void poller_deliver_fetch_values(request_t *request, esp_http_client_handle_t client, const char *app_name,
                                  int poll_number, int http_status)
 {
@@ -135,8 +139,11 @@ void poller_deliver_fetch_values(request_t *request, esp_http_client_handle_t cl
         length = -1;
     }
     request->network_failed = length < 0 && http_status >= HTTP_OK_FIRST && http_status <= HTTP_OK_LAST;
+    request->answer_complete = length == 0 && is_whole;
     poller_session_unwatch();
-    esp_http_client_close(client);
+    if (!request->answer_complete || !esp_http_client_is_persistent_connection(client)) {
+        esp_http_client_close(client);
+    }
     bool is_ok = http_status >= HTTP_OK_FIRST && http_status <= HTTP_OK_LAST;
     if ((length < 0 || !is_whole) && !is_ok) {
         /* A refusal (401 with a login page, 404, 503) is delivered as is: its status is the
@@ -203,6 +210,7 @@ void poller_deliver_fetch_pieces(request_t *request, esp_http_client_handle_t cl
         bool is_rest_wanted = poller_deliver_piece(app_name, poll_number, http_status, &request->response,
                                                    &request->headers, piece, (size_t)length, flags);
         if (flags & HOST_DATA_LAST) {
+            request->answer_complete = true;
             return;
         }
         if (!is_rest_wanted) {

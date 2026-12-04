@@ -12,11 +12,15 @@
 #define READ_TOO_LONG (-1000) /* poller_session_read_piece(): past the answer's time */
 
 void poller_session_start(void);
-void poller_session_perform(request_t *request, const char *app_name, int number, int method,
-                            const uint8_t *body, int body_length, bool only_listed_hosts);
+/* Invalidated from any task; all client access and cleanup stay on the poller task. */
+void poller_session_invalidate(void);
+void poller_session_close_connection(void);
+/* Closes expired, invalidated or offline connections; -1 when none remains. */
+int64_t poller_session_connection_left_ms(void);
+void    poller_session_perform(request_t *request, const char *app_name, int number, int method,
+                               const uint8_t *body, int body_length, bool only_listed_hosts);
 
-/* Delivery uses the session's watchdog. A picked answer closes the connection before
- * calling the application, so its socket is unwatched first. */
+/* Delivery uses the session's watchdog and unwatches before closing a failed answer. */
 int64_t poller_session_now_ms(void);
 void    poller_session_abort_at(int64_t by_ms);
 void    poller_session_unwatch(void);

@@ -5,6 +5,7 @@
 #include "poll_transport.h"
 
 #include <errno.h>
+#include <string.h>
 #include "app_manifest.h"
 #include "host_api.h"
 
@@ -75,4 +76,17 @@ int poll_transport_failure(int tls_code, int certificate_flags, int socket_error
         return HOST_FAILED_TIMEOUT;
     }
     return HOST_FAILED_NO_ANSWER;
+}
+
+bool poll_connection_may_keep(const poll_connection_result_t *result)
+{
+    return result->method == HOST_HTTP_GET && result->complete && result->delivered &&
+           !result->transport_error && !result->redirected && result->persistent && result->online;
+}
+
+bool poll_connection_may_reuse(const char *kept_app, const char *kept_url, const char *app, int method,
+                               const char *url)
+{
+    return method == HOST_HTTP_GET && strcmp(kept_app, app) == 0 &&
+           app_manifest_is_same_origin(kept_url, url);
 }

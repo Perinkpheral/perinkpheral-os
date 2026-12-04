@@ -25,7 +25,14 @@ typedef struct {
     bool (*deliver)(const char *app_name, const app_delivery_t *delivery);
     /* The final response specified a delay. Called once, before reading the body. */
     void (*retry_after)(int seconds);
+    /* Whether the terminal answer reached its receiving instance. */
+    bool (*answer_was_delivered)(void);
 } poller_net_host_t;
+
+/* Connection lifecycle: invalidate from any task, check/close on the poller task. */
+void    poller_net_invalidate(void);
+void    poller_net_close_connection(void);
+int64_t poller_net_connection_left_ms(void);
 
 void poller_net_start(const poller_net_host_t *host);
 

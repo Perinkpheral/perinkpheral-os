@@ -276,9 +276,15 @@ static void set_retry_after(int seconds)
     poller_task_unlock();
 }
 
+static bool answer_was_delivered(void)
+{
+    return s_outcome.is_told && !s_outcome.is_lost;
+}
+
 static const poller_net_host_t NET_HOST = {
     .deliver = deliver_to_app,
     .retry_after = set_retry_after,
+    .answer_was_delivered = answer_was_delivered,
 };
 
 /* Returns the id of the installed application by name, NO_APP for none. Requires the lock. */
@@ -334,6 +340,10 @@ static volatile bool s_is_resting;
 /* Sleeps until the task is woken or the requested recheck time comes. */
 void poller_task_rest(void)
 {
+    int64_t connection_ms = poller_net_connection_left_ms();
+    if (connection_ms >= 0) {
+        poller_task_recheck(connection_ms);
+    }
     TickType_t timeout = portMAX_DELAY;
     if (s_recheck_in_ms == NEVER) {
         deadlines_cancel(DEADLINE_POLLER_CHECK, 0, 0);
@@ -554,8 +564,15 @@ void poller_poll_is_due(uint32_t app, int poll)
  * notices that its old connection broke. */
 static uint32_t s_network_generation;
 
+void poller_network_is_down(void)
+{
+    poller_net_invalidate();
+    poller_task_wake();
+}
+
 void poller_network_is_back(void)
 {
+    poller_net_invalidate();
     /* Polls missed while offline run now instead of at their next turn. */
     if (s_lock == NULL) {
         return;
@@ -573,7 +590,13 @@ static int s_memory_checks;
 
 static bool has_memory_for_session(void)
 {
-    return poll_memory_check(&s_memory_checks, memory_peek(MEMORY_FOR_A_SESSION));
+    bool has = memory_peek(MEMORY_FOR_A_SESSION);
+    if (!has) {
+        /* Release idle TLS before applying the existing admission threshold. */
+        poller_net_close_connection();
+        has = memory_peek(MEMORY_FOR_A_SESSION);
+    }
+    return poll_memory_check(&s_memory_checks, has);
 }
 
 static bool session_has_memory(void)
@@ -621,6 +644,7 @@ static void keep_radio_for_work(void)
             poller_task_recheck(retry_at_ms - uptime_ms());
         }
     } else if (s_is_holding_radio && !wanted) {
+        poller_net_close_connection();
         power_release_radio();
         s_is_holding_radio = false;
     }
@@ -628,6 +652,7 @@ static void keep_radio_for_work(void)
         int64_t waited_ms = uptime_ms() - held_since_ms;
         if (waited_ms > RADIO_WAIT_MS) {
             ESP_LOGW(TAG, "no network in %d s: the radio is given back", RADIO_WAIT_MS / 1000);
+            poller_net_close_connection();
             power_release_radio();
             s_is_holding_radio = false;
             retry_at_ms = uptime_ms() + (int64_t)POWER_SAVING_POLL_MIN_S * MS_PER_SECOND;
@@ -781,6 +806,7 @@ static void poller_task(void *arg)
     (void)arg;
     for (;;) {
         s_recheck_in_ms = NEVER;
+        poller_net_connection_left_ms();
         keep_radio_for_work();
         /* A caller waits for the fetch job: it runs before the polls. */
         if (run_fetch_job()) {
@@ -906,8 +932,10 @@ void poller_hold(void)
 void poller_reload(void)
 {
     poller_task_lock();
+    poller_net_invalidate();
     int polls = schedule_installed();
     poller_task_unlock();
+    poller_task_wake();
     ESP_LOGI(TAG, "applications changed: %d polls of %d applications", polls, s_known_count);
 }
 
@@ -956,6 +984,8 @@ static uint32_t user_interval_seconds(const known_app_t *known, int poll)
  * is a setting take the new pace. */
 void poller_hurry(const char *app_name)
 {
+    poller_net_invalidate();
+    poller_task_wake();
     int app = app_id_of(app_name);
     if (app == NO_APP) {
         return;
