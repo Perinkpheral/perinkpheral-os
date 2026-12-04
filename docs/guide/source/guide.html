@@ -891,7 +891,7 @@ http_send(REQUEST_TOGGLE, HOST_HTTP_POST, URL, sizeof URL - 1, HEADERS, sizeof H
     host_notice_t notice = { .first = "Time", .second = "is up", .icon = HOST_ICON_BELL };
     notification_post(&amp;notice);
 }</pre>
-<p>After <code>notification_post()</code> returns <code>HOST_OK</code>, Perinkpheral OS owns the queued notification. It shows the notice under the header, keeps it until the user presses OK or BACK, and then restores the previous screen. On failure, no notification is queued; the application must handle the error.</p>
+<p>After <code>notification_post()</code> returns <code>HOST_OK</code>, Perinkpheral OS owns the queued notification. It shows the notice under the header, with the application's title in the header, keeps it until the user presses OK or BACK or until <code>notification_timeout</code> of the manifest passes, and then restores the previous screen. On failure, no notification is queued; the application must handle the error.</p>
 <p>A notification on the screen keeps no instance loaded; later background events can load the application while it is shown.</p>
 <p>Use <code>notification_post()</code> instead of <code>screen_request()</code> when the message fits in two lines.</p>
 

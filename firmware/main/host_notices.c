@@ -20,9 +20,8 @@
 #include "deadlines.h"
 #include "events.h"
 #include "app.h"
-#include "host_api.h"
 #include "launcher.h"
-#include "notice_queue.h"
+#include "notifications.h"
 #include "scenes.h"
 
 static const char *TAG = "host";
@@ -118,103 +117,23 @@ host_answer_t host_confirm_on_device(const char *first, const char *second, int 
 
 /* ---- notifications ---- */
 
-/* The queue stores a notification's texts at their full contract length. */
-_Static_assert(NOTICE_QUEUE_LINE_BYTES == sizeof(((host_notice_t *)0)->first) &&
-                   NOTICE_QUEUE_LINE_BYTES == sizeof(((host_notice_t *)0)->second) &&
-                   NOTICE_QUEUE_DETAIL_BYTES == sizeof(((host_notice_t *)0)->detail),
-               "a notice waits as the contract has it");
+static void set_notice_deadline(int64_t in_ms)
+{
+    deadlines_set_in(DEADLINE_NOTICE, 0, 0, in_ms);
+}
 
-static notice_queue_t s_notices;
-static scene_t       *s_notice_scene;
-
-/* While a long BACK takes the screen home: the scenes leaving it run their last
- * handlers. */
-static bool s_is_going_home;
-static bool s_is_held_by_user;
+static void cancel_notice_deadline(void)
+{
+    deadlines_cancel(DEADLINE_NOTICE, 0, 0);
+}
 
 bool host_notify(const char *first, const char *second, const char *detail, int icon)
 {
     /* Posted from inside the application's handler: the loaded application is the one that posts. */
     const char           *name = app_loaded_name();
     const app_manifest_t *app = name != NULL ? launcher_find(name) : NULL;
-    bool is_added = notice_queue_add(&s_notices, first, second, detail, icon, app != NULL ? app->title : NULL,
-                                     app != NULL ? (int)app->notification_timeout_s : 0);
-    if (is_added && s_is_going_home) {
-        s_is_held_by_user = true; /* not over the menu the user asked for */
-    }
-    return is_added;
-}
-
-static void on_notice_dismissed(void)
-{
-    deadlines_cancel(DEADLINE_NOTICE, 0, 0);
-    notice_queue_dismiss(&s_notices);
-}
-
-#define NOTICE_RETRY_MS 1000
-
-/* The timeout of the shown notification, from its application's manifest. A press that came
- * first cancelled the deadline; one that comes with it finds the notice dismissed already. */
-void host_notice_timed_out(void)
-{
-    if (!notice_queue_is_shown(&s_notices)) {
-        return;
-    }
-    if (host_is_delivering()) {
-        /* Its scene is set aside for an answer in pieces: closed when the screen is back. */
-        deadlines_set_in(DEADLINE_NOTICE, 0, 0, NOTICE_RETRY_MS);
-        return;
-    }
-    notice_queue_dismiss(&s_notices);
-}
-
-static const char *line_or_none(const char *text)
-{
-    return text[0] != '\0' ? text : NULL;
-}
-
-/* s_is_held_by_user: the user left a notice with the long press that empties the
- * stack, or one was posted on the way: they want the menu, and the notices that
- * wait are shown at their next press, not over it at once. */
-
-void host_notices_record_press(void)
-{
-    s_is_held_by_user = false;
-}
-
-void host_notices_record_going_home(bool is_going)
-{
-    s_is_going_home = is_going;
-}
-
-/* The dismissed notice leaves, and the next one that waits is shown. */
-static void process_notifications(void)
-{
-    if (notice_queue_take_dismissed(&s_notices)) {
-        wm_close(&host_wm, s_notice_scene);
-    }
-    /* The user's long press that empties the stack took it off the screen: seen. */
-    if (notice_queue_is_shown(&s_notices) && !wm_has(&host_wm, s_notice_scene)) {
-        notice_queue_gone(&s_notices);
-        deadlines_cancel(DEADLINE_NOTICE, 0, 0);
-        s_is_held_by_user = true;
-    }
-    if (host_is_delivering() || s_is_held_by_user) {
-        return;
-    }
-    const notice_entry_t *entry = notice_queue_next(&s_notices);
-    if (entry != NULL) {
-        s_notice_scene = scene_notify(line_or_none(entry->first), line_or_none(entry->second),
-                                      line_or_none(entry->detail), entry->icon, line_or_none(entry->source),
-                                      on_notice_dismissed);
-        wm_open(&host_wm, s_notice_scene);
-        wm_invalidate(&host_wm, WM_CHANGED_URGENTLY);
-        /* Counted from the showing: a notice that waited its turn has its whole time. Without
-         * the deadline it stays until a press, as one without a timeout. */
-        if (entry->timeout_s > 0) {
-            deadlines_set_in(DEADLINE_NOTICE, 0, 0, (int64_t)entry->timeout_s * 1000);
-        }
-    }
+    return notifications_post(first, second, detail, icon, app != NULL ? app->title : NULL,
+                              app != NULL ? (int)app->notification_timeout_s : 0);
 }
 
 void host_notices_after_event(void)
@@ -222,7 +141,7 @@ void host_notices_after_event(void)
     if (s_confirm.is_dismissed) {
         dismiss_question();
     }
-    process_notifications();
+    notifications_after_event();
 }
 
 void host_notices_start(void)
@@ -230,7 +149,13 @@ void host_notices_start(void)
     s_confirm.turn = xSemaphoreCreateMutex();
     s_confirm.answered = xSemaphoreCreateBinary();
     configASSERT(s_confirm.turn != NULL && s_confirm.answered != NULL);
-    notice_queue_init(&s_notices);
+    static const notifications_host_t notifications = {
+        .wm = &host_wm,
+        .is_delivering = host_is_delivering,
+        .set_deadline = set_notice_deadline,
+        .cancel_deadline = cancel_notice_deadline,
+    };
+    notifications_start(&notifications);
 }
 
 /* ---- work notice: the device is busy and must not be interrupted ---- */

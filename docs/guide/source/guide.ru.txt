@@ -2290,8 +2290,8 @@ Notifications
 delivered on or off screen
 доставляется на экране или вне экрана
 
-After <code>notification_post()</code> returns <code>HOST_OK</code>, Perinkpheral OS owns the queued notification. It shows the notice under the header, keeps it until the user presses OK or BACK, and then restores the previous screen. On failure, no notification is queued; the application must handle the error.
-После возврата <code>HOST_OK</code> из <code>notification_post()</code> уведомлением в очереди управляет Perinkpheral OS. Она показывает сообщение под заголовком, держит его, пока пользователь не нажмёт OK или BACK, а затем восстанавливает предыдущий экран. При ошибке уведомление не ставится в очередь; приложение должно обработать ошибку.
+After <code>notification_post()</code> returns <code>HOST_OK</code>, Perinkpheral OS owns the queued notification. It shows the notice under the header, with the application's title in the header, keeps it until the user presses OK or BACK or until <code>notification_timeout</code> of the manifest passes, and then restores the previous screen. On failure, no notification is queued; the application must handle the error.
+После возврата <code>HOST_OK</code> из <code>notification_post()</code> уведомлением в очереди управляет Perinkpheral OS. Она показывает сообщение под заголовком, с названием приложения в заголовке, держит его, пока пользователь не нажмёт OK или BACK или пока не истечёт <code>notification_timeout</code> из манифеста, а затем восстанавливает предыдущий экран. При ошибке уведомление не ставится в очередь; приложение должно обработать ошибку.
 
 Use <code>notification_post()</code> instead of <code>screen_request()</code> when the message fits in two lines.
 Используйте <code>notification_post()</code> вместо <code>screen_request()</code>, когда сообщение помещается в две строки.

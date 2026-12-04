@@ -361,8 +361,8 @@ E-paper briefly flashes when the picture changes. This is normal.
 Notifications
 Уведомления
 
-Notifications, such as a finished timer or an upcoming meeting, appear over any screen. Press <code>OK</code> or <code>BACK</code> to close a notification.
-Уведомления, например о сработавшем таймере или о скорой встрече, появляются поверх любого экрана. Чтобы закрыть уведомление, нажмите <code>OK</code> или <code>BACK</code>.
+Notifications, such as a finished timer or an upcoming meeting, appear over any screen. The header names the application. Press <code>OK</code> or <code>BACK</code> to close a notification. Some notifications close by themselves.
+Уведомления, например о сработавшем таймере или о скорой встрече, появляются поверх любого экрана. В заголовке указано приложение. Чтобы закрыть уведомление, нажмите <code>OK</code> или <code>BACK</code>. Некоторые уведомления закрываются сами.
 
 Power and battery
 Питание и аккумулятор

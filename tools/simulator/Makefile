@@ -38,7 +38,7 @@ SOURCES := sim.c \
            $(APPSYS)/app_scene.c $(APPSYS)/app_delivery.c $(COMP)/appstore/app_store.c \
            $(COMP)/appstore/app_manifest.c $(COMP)/appstore/app_manifest_settings.c $(COMP)/appstore/app_manifest_hosts.c $(COMP)/appstore/manifest_text.c $(COMP)/appstore/poll_schedule.c $(COMP)/appstore/poll_round.c $(COMP)/appstore/poll_cooldown.c $(COMP)/appstore/json_tree.c $(COMP)/appstore/unicode.c $(COMP)/appstore/text_template.c \
            $(SDK)/lib/json_pick.c \
-           $(UI)/wm.c $(UI)/back_switch.c $(FW)/main/question_press.c $(UI)/notice.c $(UI)/kit.c $(UI)/scrollbar.c $(UI)/list.c \
+           $(UI)/wm.c $(UI)/back_switch.c $(FW)/main/question_press.c $(FW)/main/notifications.c $(FW)/main/scene_notify.c $(UI)/notice_queue.c $(UI)/notice.c $(UI)/kit.c $(UI)/scrollbar.c $(UI)/list.c \
            $(GFX)/gfx.c $(GFX)/gfx_icons.c $(GFX)/gfx_icon_art.c $(COMP)/words/words.c $(GFX)/font_square.c \
            $(MAP)/map_geo.c $(MAP)/map_land.c $(MAP)/map_land_data.c $(MAP)/map_draw.c $(MAP)/map_relief.c $(MAP)/map_water.c $(MAP)/map_water_data.c \
            $(FW)/main/screens.c $(FW)/main/low_battery.c $(COMP)/appconf/appconf.c $(FW)/main/header.c $(FW)/main/scene_menu.c $(COMP)/deadlines/deadline_table.c $(QR)/qrcodegen/qrcodegen.c

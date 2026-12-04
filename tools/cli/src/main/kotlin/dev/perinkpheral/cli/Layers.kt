@@ -277,7 +277,7 @@ class Layers(firmwareFolder: File) {
             "main/screens.c", "main/header.c", "main/menu_order.c", "main/log_ring.c", "main/web_settings_json.c",
             "main/question_press.c", "main/web_app_settings.c", "main/low_battery.c",
             "main/scene_menu.c", "main/scene_splash.c", "main/scene_confirm.c", "main/scene_working.c",
-            "main/scene_storage.c", "main/scene_notify.c",
+            "main/scene_storage.c", "main/scene_notify.c", "main/notifications.c",
         )
         private val SYSTEM = Regex("""^(esp_|freertos/|driver/|nvs|lwip/|sdkconfig|hal/|soc/|rom/|riscv/|mdns)""")
 

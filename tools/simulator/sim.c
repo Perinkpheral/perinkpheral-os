@@ -65,6 +65,7 @@
 #include "json_pick.h"
 #include "json_tree.h"
 #include "notice.h"
+#include "notifications.h"
 #include "low_battery.h"
 #include "scene.h"
 #include "appconf.h"
@@ -86,8 +87,7 @@
 #define REQUEST_HEAD_MAX  8192
 #define REQUEST_BODY_MAX  (2 * 1024 * 1024)
 #define PATH_BYTES        PATH_MAX /* what realpath() writes: 1024 on macOS, 4096 on Linux */
-#define NOTICES_MAX       4
-#define FIRST_POLLS_MS    2000 /* after a start, as the device spreads them */
+#define FIRST_POLLS_MS    2000     /* after a start, as the device spreads them */
 #define REDIRECTS_MAX     3
 #define REQUEST_TIMEOUT_S 15
 #define WAIT_MAX_MS       1000
@@ -1650,89 +1650,37 @@ static const char *services_language(void)
     return s_settings.language;
 }
 
-/* ---- notices ---- */
+/* ---- notifications ---- */
 
-static struct {
-    char first[64], second[64], detail[96], source[48];
-    int  icon;
-} s_notices[NOTICES_MAX];
-static int  s_notice_count;
-static bool s_notice_is_open;
-static bool s_notices_held;
-static bool s_going_home;
+/* The firmware's own service (notifications.c) with the simulator's deadline. */
 
-static scene_reaction_t notice_button(scene_t *scene, scene_button_t button, scene_press_t press)
+static bool notifications_wait_for_delivery(void)
 {
-    (void)scene;
-    scene_reaction_t reaction = { SCENE_IGNORED, NULL };
-    if (press == SCENE_PRESS_SHORT && (button == SCENE_BUTTON_OK || button == SCENE_BUTTON_BACK)) {
-        reaction.kind = SCENE_BACK;
-        cancel_due(DUE_NOTICE, 0);
-        s_notice_is_open = false;
-        memmove(&s_notices[0], &s_notices[1], sizeof s_notices[0] * (size_t)(NOTICES_MAX - 1));
-        s_notice_count--;
-    }
-    return reaction;
+    return s_wm.suspended;
 }
 
-static void notice_scene_draw(scene_t *scene, gfx_t *surface)
+static void set_notice_deadline(int64_t in_ms)
 {
-    (void)scene;
-    const notice_t notice = {
-        .first = s_notices[0].first,
-        .second = s_notices[0].second[0] != '\0' ? s_notices[0].second : NULL,
-        .detail = s_notices[0].detail[0] != '\0' ? s_notices[0].detail : NULL,
-        .icon = s_notices[0].icon,
-        .ok = word(WORD_DISMISS),
-    };
-    notice_draw(surface, &notice);
+    set_due(DUE_NOTICE, 0, in_ms);
 }
 
-/* Handles every way off the screen - a long BACK empties the stack without a press for it - so the
- * next notice, or this one again, is shown when the screen is free. */
-static void notice_leave(scene_t *scene)
+static void cancel_notice_deadline(void)
 {
-    (void)scene;
-    if (s_notice_is_open && s_going_home) {
-        memmove(&s_notices[0], &s_notices[1], sizeof s_notices[0] * (size_t)(NOTICES_MAX - 1));
-        s_notice_count--;
-        s_notices_held = true;
-    }
     cancel_due(DUE_NOTICE, 0);
-    s_notice_is_open = false;
 }
 
-static const scene_ops_t NOTICE_OPS = { .button = notice_button,
-                                        .draw = notice_scene_draw,
-                                        .leave = notice_leave };
-static scene_t           s_notice_scene = { .ops = &NOTICE_OPS };
+static const notifications_host_t NOTIFICATIONS = {
+    .wm = &s_wm,
+    .is_delivering = notifications_wait_for_delivery,
+    .set_deadline = set_notice_deadline,
+    .cancel_deadline = cancel_notice_deadline,
+};
 
 static bool services_notify(const char *first, const char *second, const char *detail, int icon)
 {
-    if (s_notice_count >= NOTICES_MAX) {
-        return false;
-    }
-    snprintf(s_notices[s_notice_count].first, sizeof s_notices[0].first, "%s", first ? first : "");
-    snprintf(s_notices[s_notice_count].second, sizeof s_notices[0].second, "%s", second ? second : "");
-    snprintf(s_notices[s_notice_count].detail, sizeof s_notices[0].detail, "%s", detail ? detail : "");
-    /* As the firmware: the notice carries the title of the application that posted it. */
-    snprintf(s_notices[s_notice_count].source, sizeof s_notices[0].source, "%s", s_manifest.title);
-    s_notices[s_notice_count].icon = icon;
-    s_notice_count++;
-    return true;
-}
-
-static void show_notices(void)
-{
-    if (!s_notices_held && !s_notice_is_open && s_notice_count > 0 && !s_wm.suspended) {
-        s_notice_is_open = true;
-        s_notice_scene.header_left = s_notices[0].source[0] != '\0' ? s_notices[0].source : NULL;
-        wm_open(&s_wm, &s_notice_scene);
-        /* As the firmware: the manifest's "notification_timeout" counts from the showing. */
-        if (s_manifest.notification_timeout_s > 0) {
-            set_due(DUE_NOTICE, 0, (int64_t)s_manifest.notification_timeout_s * MS_PER_SECOND);
-        }
-    }
+    /* As the firmware: the notification carries its application's title and timeout. */
+    return notifications_post(first, second, detail, icon, s_manifest.title,
+                              (int)s_manifest.notification_timeout_s);
 }
 
 static int32_t services_file_size(const char *app_name, const char *file)
@@ -1906,7 +1854,7 @@ static void draw_header(gfx_t *surface, const scene_t *scene, void *context)
 
 static void show(void)
 {
-    show_notices();
+    notifications_after_event();
     if (wm_pending_change(&s_wm) == WM_CLEAN) {
         return;
     }
@@ -2132,13 +2080,7 @@ static void answer_due(const deadline_id_t *id)
         load_app();
         break;
     case DUE_NOTICE:
-        /* Dismissed by its timeout, as by a press. */
-        if (s_notice_is_open) {
-            s_notice_is_open = false;
-            memmove(&s_notices[0], &s_notices[1], sizeof s_notices[0] * (size_t)(NOTICES_MAX - 1));
-            s_notice_count--;
-            wm_close(&s_wm, &s_notice_scene);
-        }
+        notifications_time_out();
         break;
     }
 }
@@ -2337,14 +2279,14 @@ static void button_event(scene_button_t role, scene_press_t action)
         !question_press_accepts(&s_question_press, s_wm.current, role, action, services_uptime())) {
         return;
     }
-    s_going_home = going_home;
+    notifications_record_going_home(going_home);
     wm_button(&s_wm, role, action);
-    s_going_home = false;
+    notifications_record_going_home(false);
 }
 
 static void press(int button, bool is_long)
 {
-    s_notices_held = false;
+    notifications_record_press();
     scene_button_t role = BUTTONS[button];
     button_event(role, SCENE_PRESS_DOWN);
     show();
@@ -2955,6 +2897,7 @@ int main(int argc, char **argv)
     gfx_init(&s_screen, s_bits, SCREEN_WIDTH, SCREEN_HEIGHT);
     s_menu = scene_menu(&s_menu_entry, 0);
     wm_init(&s_wm, s_menu, s_menu, draw_header, NULL);
+    notifications_start(&NOTIFICATIONS);
     app_delivery_init(&s_delivery);
     if (!load_app()) {
         return 1;

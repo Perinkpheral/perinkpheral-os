@@ -112,10 +112,10 @@ void power_record_press(void)
 {
     power_presses++;
 }
-void host_notices_record_press(void)
+void notifications_record_press(void)
 {
 }
-void host_notices_record_going_home(bool going)
+void notifications_record_going_home(bool going)
 {
     (void)going;
 }

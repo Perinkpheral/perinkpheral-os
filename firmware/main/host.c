@@ -11,6 +11,7 @@
 #include "priorities.h"
 #include "host.h"
 #include "host_private.h"
+#include "notifications.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -152,7 +153,7 @@ static void on_button(wm_t *wm, uint8_t index, event_press_t press, int64_t at_m
     power_record_press();
     app_delivery_record_press(&host_delivery, at_ms); /* blocks screen_request() for a while */
     if (press == EVENT_PRESS_DOWN) {
-        host_notices_record_press();
+        notifications_record_press();
     }
     /* The scene on the screen must be loaded to take the press. */
     host_end_background_answer();
@@ -193,9 +194,9 @@ static void on_button(wm_t *wm, uint8_t index, event_press_t press, int64_t at_m
                                                   SCENE_PRESS_OF[press], at_ms)) {
         return;
     }
-    host_notices_record_going_home(is_home_press);
+    notifications_record_going_home(is_home_press);
     wm_button(wm, BUTTON_ROLE[index], SCENE_PRESS_OF[press]);
-    host_notices_record_going_home(false);
+    notifications_record_going_home(false);
 }
 
 /* Frames shown since boot (X-Frame of /api/screen). */
@@ -496,7 +497,7 @@ static void answer_deadlines(void)
             app_update_is_due();
             break;
         case DEADLINE_NOTICE:
-            host_notice_timed_out();
+            notifications_time_out();
             break;
         case DEADLINE_STOP:
             stop(s_stop_reason);

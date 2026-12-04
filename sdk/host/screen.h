@@ -167,8 +167,10 @@ HOST_IMPORT(screen_request, void screen_request(void));
 HOST_IMPORT(screen_leave, void screen_leave(void));
 
 /* Queues a notification. Perinkpheral OS shows the notice below its header,
- * over the current screen. A short OK or BACK dismisses the displayed
- * notification and restores the previous screen. A long BACK returns to
+ * over the current screen, with the application's title in the header.
+ * A short OK or BACK dismisses the displayed notification and restores
+ * the previous screen; so does "notification_timeout" of the manifest,
+ * that many seconds after the notification is shown. A long BACK returns to
  * the menu and removes the displayed notification; remaining notifications
  * wait until the next button press.
  * Callable from any handler, typically app_on_alarm() off the screen.
