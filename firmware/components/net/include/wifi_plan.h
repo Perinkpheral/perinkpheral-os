@@ -29,8 +29,10 @@ typedef enum {
     WIFI_EVENT_STARTED,
     WIFI_EVENT_CONNECTED,    /* associated and has an address */
     WIFI_EVENT_DISCONNECTED, /* lost the network, or an attempt failed */
-    WIFI_EVENT_RESCUE_DUE,   /* no usable address before the rescue deadline */
-    WIFI_EVENT_RETRY_DUE,    /* the pause asked for in the last answer is over */
+    /* An access point refused the attempt and another point of the network is untried. */
+    WIFI_EVENT_POINT_REFUSED,
+    WIFI_EVENT_RESCUE_DUE, /* no usable address before the rescue deadline */
+    WIFI_EVENT_RETRY_DUE,  /* the pause asked for in the last answer is over */
 } wifi_plan_event_t;
 
 typedef struct {

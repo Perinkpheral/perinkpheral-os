@@ -12,7 +12,8 @@ extern "C" {
 #endif
 
 #define WIFI_SEARCH_BSSID_BYTES 6
-#define WIFI_SEARCH_AVOIDED_MAX 4
+/* As many as a scan keeps, so that a round over every point ends with all of them avoided. */
+#define WIFI_SEARCH_AVOIDED_MAX 8
 
 /* Access points of the network that refused the device (a mesh node with a node restriction, one
  * that never answers), kept until the device is on the network again. Without it every attempt
@@ -43,6 +44,10 @@ void wifi_avoided_clear(wifi_avoided_t *avoided);
 /* The strongest of the points not avoided whose protection matches the credentials (a
  * password: a secured point; none: an open one); -1 when there is none. */
 int wifi_search_pick(const wifi_point_t *points, int count, const wifi_avoided_t *avoided, bool has_password);
+
+/* How many of the points wifi_search_pick() chooses from. */
+int wifi_search_count(const wifi_point_t *points, int count, const wifi_avoided_t *avoided,
+                      bool has_password);
 
 #ifdef __cplusplus
 }

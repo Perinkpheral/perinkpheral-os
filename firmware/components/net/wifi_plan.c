@@ -113,6 +113,19 @@ wifi_plan_actions_t wifi_plan_step(wifi_plan_t *plan, wifi_plan_event_t event, i
             actions.start_access_point = true;
         }
         break;
+    case WIFI_EVENT_POINT_REFUSED:
+        /* The network is there; one of its points is not. The next point is tried without a
+         * pause and without lengthening the pauses of the run. */
+        if (plan->phase == WIFI_PHASE_ONLINE) {
+            actions = on_disconnected(plan, now_ms);
+            break;
+        }
+        if (plan->phase == WIFI_PHASE_CONNECTING && now_ms - plan->trying_since_ms >= RESCUE_AFTER_MS) {
+            plan->phase = WIFI_PHASE_RESCUE;
+            actions.start_access_point = true;
+        }
+        actions.connect = true;
+        break;
     case WIFI_EVENT_RETRY_DUE:
         /* A pause that ran out after the network came back is meaningless. */
         actions.connect = plan->phase != WIFI_PHASE_ONLINE;

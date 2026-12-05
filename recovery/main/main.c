@@ -36,7 +36,12 @@ enum {
     CONFIRM_SECONDS = 60,
     UPLOAD_SECONDS = 180,
     CHUNK_BYTES = 2048,
-    NETWORK_RETRY_SECONDS = 10
+    /* After every point of the network has refused; between points there is no pause. */
+    NETWORK_RETRY_SECONDS = 3,
+    SEARCH_POINTS_MAX = 8,
+    /* A scan of every channel takes about 3 seconds. One that has not ended by then is given
+     * up, and the attempt is left to the radio's own search. */
+    SEARCH_SECONDS = 10
 };
 static recovery_control_t control;
 static uint32_t           boot_id;
@@ -280,6 +285,9 @@ static uint8_t     refused_bssid[WIFI_SEARCH_BSSID_BYTES];
 static atomic_bool refused_pending;
 static atomic_bool joined_since;
 static atomic_bool joined_point; /* the attempt under way got as far as joining its point */
+/* No attempt is under way: the station's configuration may change only then. */
+static atomic_bool attempt_over = true;
+static atomic_bool search_over; /* the scan started by start_search() has ended */
 
 static void network_event(void *argument, esp_event_base_t base, int32_t event, void *data)
 {
@@ -291,8 +299,12 @@ static void network_event(void *argument, esp_event_base_t base, int32_t event, 
         atomic_store(&online, true);
         atomic_store(&joined_since, true);
     }
+    if (base == WIFI_EVENT && event == WIFI_EVENT_SCAN_DONE) {
+        atomic_store(&search_over, true);
+    }
     if (base == WIFI_EVENT && event == WIFI_EVENT_STA_DISCONNECTED) {
         atomic_store(&online, false);
+        atomic_store(&attempt_over, true);
         const wifi_event_sta_disconnected_t *lost = data;
         if (lost != NULL && wifi_search_point_refused(atomic_exchange(&joined_point, false), lost->reason) &&
             !atomic_load(&refused_pending)) {
@@ -302,9 +314,23 @@ static void network_event(void *argument, esp_event_base_t base, int32_t event, 
     }
 }
 
-/* The station's configuration for the next attempt: every access point of the name, or the
- * strongest one that has not refused the device, found by a scan of its own. */
-static void choose_point(wifi_avoided_t *avoided)
+/* Starts the scan for the network's access points and returns at once: the loop draws the
+ * screen meanwhile. False when the radio refused the scan. */
+static bool start_search(void)
+{
+    wifi_scan_config_t scan = { .ssid = (uint8_t *)settings.wifi_ssid,
+                                .scan_type = WIFI_SCAN_TYPE_ACTIVE,
+                                .scan_time.active = { .min = 0, .max = 120 } };
+    atomic_store(&search_over, false);
+    return esp_wifi_scan_start(&scan, false) == ESP_OK;
+}
+
+/* The station's configuration for the next attempt: one access point, the strongest that has
+ * not refused the device, taken from the scan that has just ended (searched), or none. Left
+ * to the radio, an attempt walks every point of the name and reports only the last one: the
+ * refusal of an earlier point would be recorded against it. Returns how many other points are
+ * left to try. */
+static int choose_point(wifi_avoided_t *avoided, bool searched)
 {
     if (atomic_exchange(&joined_since, false)) {
         wifi_avoided_clear(avoided);
@@ -319,45 +345,51 @@ static void choose_point(wifi_avoided_t *avoided)
     sta.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
     sta.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
     sta.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-    if (avoided->count > 0) {
-        wifi_scan_config_t scan = { .ssid = (uint8_t *)settings.wifi_ssid,
-                                    .scan_type = WIFI_SCAN_TYPE_ACTIVE,
-                                    .scan_time.active = { .min = 0, .max = 120 } };
-        wifi_point_t       points[8];
-        int                found = 0;
-        if (esp_wifi_scan_start(&scan, true) == ESP_OK) {
-            uint16_t count = 0;
-            esp_wifi_scan_get_ap_num(&count);
-            for (uint16_t i = 0; i < count; i++) {
-                wifi_ap_record_t record;
-                if (esp_wifi_scan_get_ap_record(&record) != ESP_OK) {
-                    break;
-                }
-                if (found < 8) {
-                    memcpy(points[found].bssid, record.bssid, sizeof points[found].bssid);
-                    points[found].channel = record.primary;
-                    points[found].rssi = record.rssi;
-                    points[found].secured = record.authmode != WIFI_AUTH_OPEN;
-                    found++;
-                }
+    wifi_point_t points[SEARCH_POINTS_MAX];
+    int          found = 0;
+    if (searched) {
+        uint16_t count = 0;
+        esp_wifi_scan_get_ap_num(&count);
+        for (uint16_t i = 0; i < count; i++) {
+            wifi_ap_record_t record;
+            if (esp_wifi_scan_get_ap_record(&record) != ESP_OK) {
+                break;
             }
-            esp_wifi_clear_ap_list();
+            if (found < SEARCH_POINTS_MAX) {
+                memcpy(points[found].bssid, record.bssid, sizeof points[found].bssid);
+                points[found].channel = record.primary;
+                points[found].rssi = record.rssi;
+                points[found].secured = record.authmode != WIFI_AUTH_OPEN;
+                found++;
+            }
         }
-        int pick = wifi_search_pick(points, found, avoided, settings.wifi_password[0] != '\0');
-        if (pick >= 0) {
-            sta.sta.bssid_set = true;
-            memcpy(sta.sta.bssid, points[pick].bssid, sizeof sta.sta.bssid);
-            sta.sta.channel = points[pick].channel;
-            sta.sta.scan_method = WIFI_FAST_SCAN;
-            ESP_LOGI("recovery", "trying another access point, channel %d, %d dBm", points[pick].channel,
-                     points[pick].rssi);
-        } else if (found > 0) {
-            wifi_avoided_clear(avoided);
-        }
+        esp_wifi_clear_ap_list();
     }
+    bool has_password = settings.wifi_password[0] != '\0';
+    int  pick = wifi_search_pick(points, found, avoided, has_password);
+    if (pick < 0 && found > 0 && avoided->count > 0) {
+        /* Every point found has refused once: they may accept now. */
+        wifi_avoided_clear(avoided);
+        pick = wifi_search_pick(points, found, avoided, has_password);
+    }
+    int untried = 0;
+    if (pick >= 0) {
+        untried = wifi_search_count(points, found, avoided, has_password) - 1;
+        sta.sta.bssid_set = true;
+        memcpy(sta.sta.bssid, points[pick].bssid, sizeof sta.sta.bssid);
+        sta.sta.channel = points[pick].channel;
+        sta.sta.scan_method = WIFI_FAST_SCAN;
+        ESP_LOGI("recovery",
+                 "trying %02x:%02x:%02x:%02x:%02x:%02x, channel %d, %d dBm: %d of %d points untried",
+                 points[pick].bssid[0], points[pick].bssid[1], points[pick].bssid[2], points[pick].bssid[3],
+                 points[pick].bssid[4], points[pick].bssid[5], points[pick].channel, points[pick].rssi,
+                 untried, found);
+    }
+    /* No point found by the scan: the radio's own search, which also finds a hidden name. */
     if (esp_wifi_set_config(WIFI_IF_STA, &sta) != ESP_OK) {
         ESP_LOGW("recovery", "station configuration refused");
     }
+    return untried;
 }
 
 static void start_network(void)
@@ -470,6 +502,9 @@ void app_main(void)
     bool                  shown_online = false;
     recovery_wait_t       shown_waiting = RECOVERY_WAIT_NETWORK;
     uint32_t              next_connection = 0;
+    int                   points_untried = 1; /* the first attempt needs no pause either */
+    bool                  searching = false;
+    uint32_t              search_deadline = 0;
     static wifi_avoided_t avoided;
     for (;;) {
         unsigned         ticket = atomic_load(&control.ticket);
@@ -489,15 +524,31 @@ void app_main(void)
             recovery_control_set(&control, recovery_ota_retry() ? RESTART : FAILED);
         }
         bool connected = atomic_load(&online);
-        /* A station that has joined and waits for its address is not between attempts. */
-        if (station && !connected && !atomic_load(&joined_point) && now_seconds() >= next_connection) {
-            /* Only between attempts, so an attempt under way keeps its configuration. */
-            if (next_connection != 0) {
-                choose_point(&avoided);
+        /* Only between attempts, so an attempt under way keeps its configuration. A station that
+         * has joined and waits for its address is not between attempts. */
+        if (station && !connected && atomic_load(&attempt_over) && !atomic_load(&joined_point)) {
+            if (points_untried == 0) {
+                /* Every point has been tried: a pause before the next round. */
+                next_connection = now_seconds() + NETWORK_RETRY_SECONDS;
+                points_untried = -1;
+            } else if (!searching && now_seconds() >= next_connection && start_search()) {
+                searching = true;
+                search_deadline = now_seconds() + SEARCH_SECONDS;
+            } else if (searching ? atomic_load(&search_over) || now_seconds() >= search_deadline
+                                 : now_seconds() >= next_connection) {
+                bool searched = searching && atomic_load(&search_over);
+                if (searching && !searched) {
+                    ESP_LOGW("recovery", "scan did not end");
+                    esp_wifi_scan_stop();
+                }
+                points_untried = choose_point(&avoided, searched);
+                searching = false;
+                atomic_store(&attempt_over, false);
+                if (esp_wifi_connect() != ESP_OK) {
+                    atomic_store(&attempt_over, true);
+                    points_untried = 0;
+                }
             }
-            atomic_store(&joined_point, false);
-            esp_wifi_connect();
-            next_connection = now_seconds() + NETWORK_RETRY_SECONDS;
         }
         if (current_state != WAITING) {
             update_requested = false;
