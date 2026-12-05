@@ -225,8 +225,8 @@ static int32_t fake_http_request(const char *app_name, const app_request_t *requ
         if (asked_exchanges == 2) {
             memcpy(first_exchange, asked_exchange, sizeof first_exchange);
         }
-        snprintf(asked_exchange, sizeof asked_exchange, "%d %s|%d|%d:%02x|%d,%d", request->tag, request->url,
-                 request->header_count, (int)request->body_length,
+        snprintf(asked_exchange, sizeof asked_exchange, "%d %.200s|%d|%d:%02x|%d,%d", request->tag,
+                 request->url, request->header_count, (int)request->body_length,
                  request->body_length > 0 ? request->body[0] : 0, (int)request->quiet_ms,
                  (int)request->listen_ms);
         return HOST_OK;
