@@ -2125,8 +2125,8 @@ The radio stays on for the whole exchange. Ask for the shortest <code>quiet_ms</
 The answer is always raw: <code>app_on_document()</code> and <code>app_on_picked()</code> are not called, and <code>answer_info()</code> has no length or headers. Failures arrive as for <code>http_send()</code>; a connection that is refused or reset is <code>HOST_FAILED_NO_ANSWER</code>, one that does not open within 10 seconds <code>HOST_FAILED_TIMEOUT</code>.
 Ответ всегда сырой: <code>app_on_document()</code> и <code>app_on_picked()</code> не вызываются, а в <code>answer_info()</code> нет длины и заголовков. Сбои приходят так же, как для <code>http_send()</code>; отклонённое или сброшенное соединение — <code>HOST_FAILED_NO_ANSWER</code>, не открывшееся за 10 секунд — <code>HOST_FAILED_TIMEOUT</code>.
 
-Exchanges share the queue, the tags and the limit of 16 waiting requests with <code>http_send()</code>. The call needs firmware 0.3.0; the build sets that minimum.
-Обмены делят с <code>http_send()</code> очередь, теги и лимит в 16 ожидающих запросов. Вызову нужна прошивка 0.3.0; сборка сама ставит этот минимум.
+Exchanges share the queue, the tags and the limit of 16 waiting requests with <code>http_send()</code>. The call needs firmware 0.4.0; the build sets that minimum.
+Обмены делят с <code>http_send()</code> очередь, теги и лимит в 16 ожидающих запросов. Вызову нужна прошивка 0.4.0; сборка сама ставит этот минимум.
 
 TCP exchange: bytes sent / answer
 Обмен по TCP: отправка / ответ
@@ -2137,8 +2137,8 @@ TCP exchange: bytes sent / answer
 One connection for one exchange; listening for at most 10 seconds
 Одно соединение на один обмен; приём не дольше 10 секунд
 
-Queues one TCP exchange with <code>tcp://host:port</code>: connect, send up to 512 bytes, deliver the answer to <code>app_on_data()</code> with status 0, close. The answer ends when the peer closes, after <code>quiet_ms</code> of silence (0: not used) or after <code>listen_ms</code>. Shares tags and the waiting limit with <code>http_send()</code>. Firmware 0.3.0
-Ставит в очередь один обмен по TCP с <code>tcp://host:port</code>: подключиться, отправить до 512 байт, передать ответ в <code>app_on_data()</code> со статусом 0, закрыть. Ответ заканчивается, когда узел закрывает соединение, после <code>quiet_ms</code> тишины (0: не используется) или через <code>listen_ms</code>. Теги и лимит ожидающих общие с <code>http_send()</code>. Прошивка 0.3.0
+Queues one TCP exchange with <code>tcp://host:port</code>: connect, send up to 512 bytes, deliver the answer to <code>app_on_data()</code> with status 0, close. The answer ends when the peer closes, after <code>quiet_ms</code> of silence (0: not used) or after <code>listen_ms</code>. Shares tags and the waiting limit with <code>http_send()</code>. Firmware 0.4.0
+Ставит в очередь один обмен по TCP с <code>tcp://host:port</code>: подключиться, отправить до 512 байт, передать ответ в <code>app_on_data()</code> со статусом 0, закрыть. Ответ заканчивается, когда узел закрывает соединение, после <code>quiet_ms</code> тишины (0: не используется) или через <code>listen_ms</code>. Теги и лимит ожидающих общие с <code>http_send()</code>. Прошивка 0.4.0
 
 a url setting: tcp://192.168.1.61:5000
 настройка url: tcp://192.168.1.61:5000

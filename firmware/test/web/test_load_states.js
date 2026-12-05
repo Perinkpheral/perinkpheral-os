@@ -244,6 +244,10 @@ async function testCatalog() {
   const listed = { settings: [{ key: "services", type: "list" }], values: { services: "a.example\nb.example" } };
   assert.equal(context.hostOf(listed, "https://{{services}}/api/v2/status.json"), context.t("Set by the user"));
   assert.equal(context.hostOf(listed, "https://api.example.org/v1?q={{services}}"), "api.example.org");
+  /* A TCP destination is shown as one, and a listed port is shown even when it is 80. */
+  assert.equal(context.hostOf(listed, "tcp://192.168.1.61:5000"), "tcp://192.168.1.61:5000");
+  assert.equal(context.hostOf(listed, "node.example:80"), "node.example:80");
+  assert.equal(context.hostOf(listed, "node.example"), "node.example");
   context.keepCatalog(null, [], []);
   context.keepCatalog(store, [], [{ source: 0, app: { name: "a", version: "1", description: "x".repeat(200001) } }]);
   assert.equal(kept.has("perinkpheral-catalog"), false, "too large to keep");

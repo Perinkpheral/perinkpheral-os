@@ -896,6 +896,9 @@ static void exchange_bytes(job_t *job)
         int  port = 0;
         if (!app_manifest_tcp_address(job->url, name, sizeof name, &port)) {
             job->status = HOST_FAILED_NOT_ALLOWED;
+        } else if (s_fetcher_in == NULL && !start_fetcher()) {
+            /* Run without a network, as an HTTP request is: no exchange leaves this computer. */
+            job->status = HOST_FAILED_NO_NETWORK;
         } else {
             static uint8_t piece[HOST_DATA_CHUNK_MAX], next[HOST_DATA_CHUNK_MAX]; /* one job at a time */
             poller_tcp_exchange_t exchange = {
@@ -971,11 +974,15 @@ static void fetch(job_t *job)
         if (job->method != HOST_HTTP_GET || !is_redirect || next[0] == '\0' || hop == REDIRECTS_MAX) {
             return;
         }
-        bool is_refused = next[0] == '\x01' || app_manifest_has_tcp_scheme(next);
+        bool from_https = strncmp(job->url, "https://", sizeof "https://" - 1) == 0;
+        bool to_tcp = app_manifest_has_tcp_scheme(next);
+        if (to_tcp && from_https) {
+            return; /* as the device: a downgrade is not followed, the redirect is the answer */
+        }
+        bool is_refused = next[0] == '\x01' || to_tcp;
         if (!is_refused && !job->is_poll && !app_manifest_is_same_host(first, next)) {
             is_refused = !app_manifest_allows_url(job->manifest, next, job_setting, job);
         }
-        bool from_https = strncmp(job->url, "https://", sizeof "https://" - 1) == 0;
         if (!is_refused && !app_manifest_redirect_keeps_headers(first, next, from_https)) {
             free(job->headers);
             job->headers = NULL;

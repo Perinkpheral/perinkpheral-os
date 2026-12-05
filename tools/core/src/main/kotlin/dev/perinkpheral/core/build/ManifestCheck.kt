@@ -475,7 +475,7 @@ class ManifestCheck(private val sdk: Sdk) {
         val authority = address.takeWhile { it !in "/?#" }
         if (authority.isEmpty() || '@' in authority) return false
         if (serverOnly && authority.length != address.length) return false
-        if (!serverOnly && value.any { it !in '!'..'~' }) return false
+        if ((isTcp || !serverOnly) && value.any { it !in '!'..'~' }) return false
         val colon = authority.indexOf(':')
         if (colon < 0) return !isTcp
         val port = authority.substring(colon + 1)
