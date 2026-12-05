@@ -11,8 +11,10 @@
 static inline void wifi_events_post(atomic_uint *pending, wifi_plan_event_t event)
 {
     unsigned clear = 0;
-    if (event == WIFI_EVENT_CONNECTED || event == WIFI_EVENT_DISCONNECTED) {
-        clear = (1u << WIFI_EVENT_CONNECTED) | (1u << WIFI_EVENT_DISCONNECTED);
+    if (event == WIFI_EVENT_CONNECTED || event == WIFI_EVENT_DISCONNECTED ||
+        event == WIFI_EVENT_POINT_REFUSED) {
+        clear = (1u << WIFI_EVENT_CONNECTED) | (1u << WIFI_EVENT_DISCONNECTED) |
+                (1u << WIFI_EVENT_POINT_REFUSED);
     } else if (event == RADIO_ON_ASKED || event == RADIO_OFF_ASKED) {
         clear = (1u << RADIO_ON_ASKED) | (1u << RADIO_OFF_ASKED);
     }
