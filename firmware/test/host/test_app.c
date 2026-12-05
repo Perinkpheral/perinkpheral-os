@@ -216,11 +216,15 @@ static char    asked_request[2048]; /* every field at its longest: gcc checks it
 static int     asked_tag;
 static char    asked_exchange[256];
 static int     asked_exchanges;
+static char    first_exchange[sizeof asked_exchange];
 static int32_t fake_http_request(const char *app_name, const app_request_t *request)
 {
     (void)app_name;
     if (request->method == APP_REQUEST_TCP) {
         asked_exchanges++;
+        if (asked_exchanges == 2) {
+            memcpy(first_exchange, asked_exchange, sizeof first_exchange);
+        }
         snprintf(asked_exchange, sizeof asked_exchange, "%d %s|%d|%d:%02x|%d,%d", request->tag, request->url,
                  request->header_count, (int)request->body_length,
                  request->body_length > 0 ? request->body[0] : 0, (int)request->quiet_ms,
@@ -842,6 +846,8 @@ static void test_values(void)
          * had nothing to send and no silence */
         CHECK(gfx_get(&surface, 22, ROW_VALUES) && asked_exchanges == 2);
         CHECK_STR(asked_exchange, "24 tcp://{{node}}|0|0:00|0,10000");
+        /* and the first, with its bytes and its silence: the binding forwards both */
+        CHECK_STR(first_exchange, "23 tcp://{{node}}|0|4:3c|300,2000");
     } else {
         /* Tag 256 is accepted, so the probe check that expects a refusal leaves its pixel clear. */
         CHECK(!gfx_get(&surface, 18, ROW_VALUES));

@@ -203,7 +203,8 @@ The stand-in follows the firmware's ownership of recovery and of "Not set up":
 
 A TCP exchange of `raw_tcp_send()` is answered by the mock kept under its address,
 `tcp://host:port`. Its pieces come with status 0, without headers and never as a
-document; the mock's `status` and `headers` are not used. A round that answers requests
+document; the mock's `headers` are not used, and of its `status` only a negative one, which is the
+failure the exchange gets. A round that answers requests
 with an HTTP refusal gives an exchange `HOST_FAILED_NO_ANSWER`: a peer has no status to
 refuse with. The stand-in admits an exchange as the firmware does: the address filled
 and allowed by `hosts` with its port, the limits of `sdk/host/net.h`, and the same

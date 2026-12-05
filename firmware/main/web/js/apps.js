@@ -511,10 +511,13 @@ function hostOf(app, address) {
     return (kept ? kept.title : key) + (value ? "" : " (" + t("not set") + ")");
   }
   const whole = key ? address.replace("{{" + key + "}}", value) : address;
+  /* A listed port is shown even when it is 80 or 443: with it the entry allows a TCP exchange. */
+  if (!key && !whole.includes("://") && /:\d+$/.test(whole)) return whole;
+  /* A TCP destination is shown as one, whole: it is any service of that port, not a web server.
+   * Not through URL, which older browsers give no host for a scheme of this kind. */
+  if (/^tcp:\/\/[^/?#@\s]+:\d+$/i.test(whole)) return whole;
   try {
-    const host = new URL(whole.includes("://") ? whole : "http://" + whole).host;
-    /* A TCP destination is shown as one: it is any service of that port, not a web server. */
-    return /^tcp:\/\//i.test(whole) ? "tcp://" + host : host;
+    return new URL(whole.includes("://") ? whole : "http://" + whole).host;
   } catch (error) {
     const setting = app.settings.find(have => have.key === key);
     return setting ? setting.title + " (" + t("not set") + ")" : address;
@@ -524,7 +527,7 @@ function hostOf(app, address) {
 /* A fact marked true is the application's own data (a name, a host): shown as is, never
  * translated into the page's language. */
 function appFacts(app) {
-  const hosts = [...new Set([...(app.hosts || []), ...(app.polls || []).map(poll => poll.url)]
+  const hosts = [...new Set([...(app.hosts || []), ...(app.polls || []).map(poll => poll.url).filter(Boolean)]
                             .map(address => hostOf(app, address)))];
   const updates = (app.polls || []).map(poll => poll.manual ? t("On request") : t("Every {0}", paceOf(app, poll.every)));
   return [

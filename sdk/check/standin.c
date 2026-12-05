@@ -1973,6 +1973,11 @@ static bool host_in_tcp_address(const char *address, host_t *host)
     if (*text == '\0' || strpbrk(text, "/?#@") != NULL) {
         return false;
     }
+    for (const char *at = text; *at != '\0'; at++) {
+        if (*at <= ' ' || *at > '~') {
+            return false; /* no name has a space in it */
+        }
+    }
     *host = host_of(text, strlen(text));
     return host->port > 0 && host->name_length > 0;
 }
@@ -3596,6 +3601,12 @@ void standin_data(int32_t request, int32_t item, int32_t status, const void *bod
     /* The answer of a TCP exchange is bytes, whatever format the manifest names. */
     bool is_exchange = pending_exchange;
     pending_exchange = false;
+    if (is_exchange) {
+        /* No status, no length, no headers, whatever the test gave for an HTTP answer. */
+        status = status > 0 ? 0 : status;
+        answer_headers_reset(&response_headers);
+        response_info = (host_answer_info_t){ .status = status, .length = -1 };
+    }
     response_headers.raw_only = is_exchange;
     if (head) {
         length = 0;

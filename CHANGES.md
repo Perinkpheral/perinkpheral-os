@@ -4,9 +4,12 @@ Firmware release notes, newest first. Each successful push to `main` publishes a
 CI uses the matching version section for its notes; otherwise it lists commits since
 the previous release. Notes appear on GitHub, in the flasher and on the device's page.
 
-## 0.3.0
+## 0.4.0
 
 - Applications can talk to a device that speaks its own protocol over TCP: `raw_tcp_send()` connects to `tcp://host:port`, sends up to 512 bytes, delivers the answer in pieces and closes the connection. The destination and its port are listed in the manifest's `hosts`; a `url` setting accepts a TCP address. There is no TLS and no connection that stays open.
+
+## 0.3.0
+
 - Consecutive GET requests from one application to the same server can share a connection for up to three seconds, avoiding repeated TLS handshakes.
 
 - A notification names its application in the header.

@@ -17,7 +17,9 @@ The first case is the MeshCore companion protocol of a node on the local network
 An HTTP bridge on the local network was considered for it and not chosen by the owner.
 
 ABI 3 is frozen and the current phase accepts no new calls.
-The owner approved this addition on 2026-12-05 as a stamped ABI 3 addition for firmware 0.3.0.
+The owner approved this addition on 2026-12-05 as a stamped ABI 3 addition.
+Firmware 0.3.0 was already released without it, so the call is stamped 0.4.0 and `VERSION` is raised
+to 0.4.0 with it: a stamped addition is a MINOR release.
 
 ## Decision
 
@@ -109,12 +111,12 @@ No export, struct, manifest key or privilege is added.
 #define HOST_TCP_QUIET_MIN_MS  50
 #define HOST_TCP_LISTEN_MAX_MS 10000
 #define HOST_TCP_CONNECT_MS    10000
-#define HOST_SINCE_raw_tcp_send "0.3.0"
-#define HOST_SINCE_HOST_TCP_DATA_MAX "0.3.0"
-#define HOST_SINCE_HOST_TCP_ANSWER_MAX "0.3.0"
-#define HOST_SINCE_HOST_TCP_QUIET_MIN_MS "0.3.0"
-#define HOST_SINCE_HOST_TCP_LISTEN_MAX_MS "0.3.0"
-#define HOST_SINCE_HOST_TCP_CONNECT_MS "0.3.0"
+#define HOST_SINCE_raw_tcp_send "0.4.0"
+#define HOST_SINCE_HOST_TCP_DATA_MAX "0.4.0"
+#define HOST_SINCE_HOST_TCP_ANSWER_MAX "0.4.0"
+#define HOST_SINCE_HOST_TCP_QUIET_MIN_MS "0.4.0"
+#define HOST_SINCE_HOST_TCP_LISTEN_MAX_MS "0.4.0"
+#define HOST_SINCE_HOST_TCP_CONNECT_MS "0.4.0"
 HOST_IMPORT(raw_tcp_send,
             int32_t raw_tcp_send(int32_t tag, const char *address, int32_t address_length,
                                  const void *data, int32_t data_length,
@@ -130,7 +132,7 @@ The port is required for `tcp`.
 The setting stays the user's to write and read-only to the application, and changing it deletes the
 declared secrets as today.
 This widens the accepted input of an existing setting type.
-A package that needs it imports `raw_tcp_send`, so the build already sets its firmware minimum to 0.3.0.
+A package that needs it imports `raw_tcp_send`, so the build already sets its firmware minimum to 0.4.0.
 
 A manifest for a node the user configures:
 
@@ -199,12 +201,13 @@ saving, and the smallest reliable `quiet_ms` on the device are untested.
 - Measured on 2026-12-05 in the simulator on a desktop computer, with the transport above and no
   mock: one exchange with the MeshCore node (`APP_START` and `BATTERY` in one write,
   `quiet_ms` 400, `listen_ms` 3000) delivered 83 bytes in two frames with status 0.
-- Not validated: a firmware build, and any run on the device. A connection that never opens and a
-  name that does not resolve have no host test.
+- The firmware builds with ESP-IDF v5.5.5.
+- Not validated: any run on the device. A connection that never opens and a name that does not
+  resolve have no host test.
 
 ## Consequences
 
-- One import is added to ABI 3 with the stamp 0.3.0; the six steps of "Adding a call" in
+- One import is added to ABI 3 with the stamp 0.4.0; the six steps of "Adding a call" in
   `AGENTS.md` apply, and `sdk/abi/3.txt` is extended with `contract snapshot`.
 - `poller_session.c` gains a second transport beside the HTTP client, on the same task, socket
   budget, memory admission and radio hold.
@@ -213,7 +216,9 @@ saving, and the smallest reliable `quiet_ms` on the device are untested.
 - The stand-in host and the simulator need a mock for an exchange.
 - The specification, the guide (English and Russian), `SECURITY.md` and `CHANGES.md` describe it.
 - An application reaches any service on an authorized host and port, not only an HTTP server.
-  The installation page should show a TCP destination as such.
+  The page of an installed application shows a TCP destination as such, with its port. The
+  catalog's installation row shows no destinations of any kind, as before this decision; the
+  owner accepted that for now on 2026-12-05.
 
 ## Accepted as drafted
 

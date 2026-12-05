@@ -453,12 +453,12 @@ HOST_IMPORT(http_send,
 #define HOST_TCP_QUIET_MIN_MS  50
 #define HOST_TCP_LISTEN_MAX_MS 10000
 #define HOST_TCP_CONNECT_MS    10000
-#define HOST_SINCE_raw_tcp_send "0.3.0"
-#define HOST_SINCE_HOST_TCP_DATA_MAX "0.3.0"
-#define HOST_SINCE_HOST_TCP_ANSWER_MAX "0.3.0"
-#define HOST_SINCE_HOST_TCP_QUIET_MIN_MS "0.3.0"
-#define HOST_SINCE_HOST_TCP_LISTEN_MAX_MS "0.3.0"
-#define HOST_SINCE_HOST_TCP_CONNECT_MS "0.3.0"
+#define HOST_SINCE_raw_tcp_send "0.4.0"
+#define HOST_SINCE_HOST_TCP_DATA_MAX "0.4.0"
+#define HOST_SINCE_HOST_TCP_ANSWER_MAX "0.4.0"
+#define HOST_SINCE_HOST_TCP_QUIET_MIN_MS "0.4.0"
+#define HOST_SINCE_HOST_TCP_LISTEN_MAX_MS "0.4.0"
+#define HOST_SINCE_HOST_TCP_CONNECT_MS "0.4.0"
 HOST_IMPORT(raw_tcp_send,
             int32_t raw_tcp_send(int32_t tag, const char *address, int32_t address_length,
                                  const void *data, int32_t data_length,

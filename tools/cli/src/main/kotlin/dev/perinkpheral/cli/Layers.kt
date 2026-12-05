@@ -298,6 +298,7 @@ class Layers(firmwareFolder: File) {
         private val SERVICES =
             listOf(
                 "status", "sysinfo", "power", "poller", "fetch_job", "poller_net", "poller_session", "poller_deliver",
+                "poller_tcp",
                 "storage", "glyphs", "app_code",
                 "app_kv", "memory", "settings", "timers", "events", "app_install", "app_update", "web_connections",
             )

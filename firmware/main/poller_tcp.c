@@ -80,6 +80,8 @@ static int connect_by(session_t *session, int64_t *connect_by_ms)
     if (session->socket < 0) {
         failure = is_out_of_memory(errno) ? HOST_FAILED_NO_MEMORY : HOST_FAILED_NO_ANSWER;
         session->socket = NO_SOCKET;
+    } else if (session->socket >= FD_SETSIZE) {
+        failure = HOST_FAILED_NO_MEMORY; /* select() could not watch it: too many are open */
     } else if (fcntl(session->socket, F_SETFL, fcntl(session->socket, F_GETFL, 0) | O_NONBLOCK) < 0) {
         failure = HOST_FAILED_NO_ANSWER;
     } else if (connect(session->socket, found->ai_addr, found->ai_addrlen) != 0) {
@@ -91,8 +93,13 @@ static int connect_by(session_t *session, int64_t *connect_by_ms)
             socklen_t size = sizeof error;
             if (waited != WAIT_READY) {
                 failure = waited == WAIT_TIMEOUT ? HOST_FAILED_TIMEOUT : waited;
-            } else if (getsockopt(session->socket, SOL_SOCKET, SO_ERROR, &error, &size) != 0 || error != 0) {
-                failure = HOST_FAILED_NO_ANSWER;
+            } else if (getsockopt(session->socket, SOL_SOCKET, SO_ERROR, &error, &size) != 0) {
+                failure = is_out_of_memory(errno) ? HOST_FAILED_NO_MEMORY : HOST_FAILED_NO_ANSWER;
+            } else if (error != 0) {
+                failure = is_out_of_memory(error) ? HOST_FAILED_NO_MEMORY : HOST_FAILED_NO_ANSWER;
+            } else if (now_ms(session) >= by_ms) {
+                /* Open, but late: an exchange with nothing to send would otherwise go on. */
+                failure = HOST_FAILED_TIMEOUT;
             }
         }
     }
@@ -106,13 +113,14 @@ static int send_by(const session_t *session, int64_t by_ms)
     const poller_tcp_exchange_t *exchange = session->exchange;
     int                          sent = 0;
     while (sent < exchange->data_length) {
-        /* Past the deadline nothing more is sent: a late command must not act on the peer. */
-        if (now_ms(session) >= by_ms) {
-            return HOST_FAILED_TIMEOUT;
-        }
         int waited = wait_for(session, true, by_ms);
         if (waited != WAIT_READY) {
             return waited == WAIT_TIMEOUT ? HOST_FAILED_TIMEOUT : waited;
+        }
+        /* Past the deadline nothing more is sent, although the socket has room: a late command
+         * must not act on the peer. */
+        if (now_ms(session) >= by_ms) {
+            return HOST_FAILED_TIMEOUT;
         }
         int count = (int)send(session->socket, exchange->data + sent, (size_t)(exchange->data_length - sent),
                               0);
@@ -140,7 +148,9 @@ static int receive(const session_t *session)
     int64_t quiet_by_ms = exchange->quiet_ms > 0 ? now_ms(session) + exchange->quiet_ms : listen_by_ms;
     for (;;) {
         int64_t by_ms = quiet_by_ms < listen_by_ms ? quiet_by_ms : listen_by_ms;
-        int     waited = now_ms(session) >= by_ms ? WAIT_TIMEOUT : wait_for(session, false, by_ms);
+        /* The listen limit is hard. A quiet limit that passed while this task was not running
+         * still looks once: bytes that came in time are part of the answer. */
+        int waited = now_ms(session) >= listen_by_ms ? WAIT_TIMEOUT : wait_for(session, false, by_ms);
         if (waited == WAIT_TIMEOUT) {
             break;
         }

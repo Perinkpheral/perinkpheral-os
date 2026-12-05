@@ -41,6 +41,14 @@ static void pause_ms(int milliseconds)
 static void *serve(void *unused)
 {
     (void)unused;
+    /* A client that never comes must not hang the test: its failure is to be reported. */
+    fd_set listeners;
+    FD_ZERO(&listeners);
+    FD_SET(peer.listener, &listeners);
+    struct timeval patience = { .tv_sec = 10 };
+    if (select(peer.listener + 1, &listeners, NULL, NULL, &patience) <= 0) {
+        return NULL;
+    }
     int    connection = accept(peer.listener, NULL, NULL);
     size_t wanted = peer.command_length, read_bytes = 0;
     while (read_bytes < wanted) {

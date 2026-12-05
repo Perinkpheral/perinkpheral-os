@@ -192,12 +192,12 @@ constant HOST_SESSION_MAX	1024
 constant HOST_SINCE_HOST_MAP_LAKES	"0.3.0"
 constant HOST_SINCE_HOST_MAP_RELIEF	"0.3.0"
 constant HOST_SINCE_HOST_MAP_RIVERS	"0.3.0"
-constant HOST_SINCE_HOST_TCP_ANSWER_MAX	"0.3.0"
-constant HOST_SINCE_HOST_TCP_CONNECT_MS	"0.3.0"
-constant HOST_SINCE_HOST_TCP_DATA_MAX	"0.3.0"
-constant HOST_SINCE_HOST_TCP_LISTEN_MAX_MS	"0.3.0"
-constant HOST_SINCE_HOST_TCP_QUIET_MIN_MS	"0.3.0"
-constant HOST_SINCE_raw_tcp_send	"0.3.0"
+constant HOST_SINCE_HOST_TCP_ANSWER_MAX	"0.4.0"
+constant HOST_SINCE_HOST_TCP_CONNECT_MS	"0.4.0"
+constant HOST_SINCE_HOST_TCP_DATA_MAX	"0.4.0"
+constant HOST_SINCE_HOST_TCP_LISTEN_MAX_MS	"0.4.0"
+constant HOST_SINCE_HOST_TCP_QUIET_MIN_MS	"0.4.0"
+constant HOST_SINCE_raw_tcp_send	"0.4.0"
 constant HOST_STATUS_TEXT_MAX	31
 constant HOST_TCP_ANSWER_MAX	65536
 constant HOST_TCP_CONNECT_MS	10000
@@ -697,7 +697,7 @@ import xml_child	i(iiiiii) grant=none
 macro BTN_ACTION_OF	(event) ((event) & 15)
 macro BTN_EVENT	(button, action) ((button) << 4 | (action))
 macro BTN_OF	(event) ((event) >> 4)
-since raw_tcp_send	0.3.0
+since raw_tcp_send	0.4.0
 struct host_answer_info_t align	4
 struct host_answer_info_t size	476
 struct host_cell_t align	4
