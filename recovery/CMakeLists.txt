@@ -13,6 +13,10 @@ set(COMPONENTS main)
 set(PROJECT_VER "1")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(perink_recovery)
+# lwIP learns a client's hardware address from the client's own packets (net/neighbor.c).
+idf_component_get_property(lwip_library lwip COMPONENT_LIB)
+target_compile_definitions(${lwip_library} PRIVATE "ESP_IDF_LWIP_HOOK_FILENAME=\"neighbor_hook.h\"")
+target_include_directories(${lwip_library} PRIVATE "${REPOSITORY}/firmware/components/net/include")
 if((RECOVERY_ANTENNA STREQUAL "y" AND NOT CONFIG_APP_ANTENNA_EXTERNAL) OR
    (RECOVERY_ANTENNA STREQUAL "n" AND CONFIG_APP_ANTENNA_EXTERNAL))
     message(FATAL_ERROR "Recovery antenna differs from main. Remove recovery's generated sdkconfig and rebuild.")

@@ -53,3 +53,4 @@ and exclude machine-specific paths and secrets. KiB means 1,024 bytes; KB means
 | [0012](0012-inland-water.md) | Shared physical basemap for applications | 2026-12-04 | accepted |
 | [0013](0013-kept-http-connection.md) | One kept HTTP connection for consecutive GET requests | 2026-12-04 | accepted |
 | [0014](0014-tcp-exchange.md) | One TCP exchange per request for applications | 2026-12-05 | accepted |
+| [0015](0015-neighbor-from-packet.md) | Hardware address of a client taken from its packet | 2026-12-05 | accepted |
