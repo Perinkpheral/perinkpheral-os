@@ -52,6 +52,19 @@ static void test_latest_state_wins(void)
     CHECK(wifi_events_take(&pending, &event) && event == WIFI_EVENT_DISCONNECTED);
     CHECK(wifi_events_take(&pending, &event) && event == RADIO_OFF_ASKED);
     CHECK(!wifi_events_take(&pending, &event));
+
+    /* A refusal by one point is a connection outcome like the others: the latest one wins, and it
+     * is taken before a pause that ran out. */
+    wifi_events_post(&pending, WIFI_EVENT_DISCONNECTED);
+    wifi_events_post(&pending, WIFI_EVENT_RETRY_DUE);
+    wifi_events_post(&pending, WIFI_EVENT_POINT_REFUSED);
+    CHECK(wifi_events_take(&pending, &event) && event == WIFI_EVENT_POINT_REFUSED);
+    CHECK(wifi_events_take(&pending, &event) && event == WIFI_EVENT_RETRY_DUE);
+    CHECK(!wifi_events_take(&pending, &event));
+    wifi_events_post(&pending, WIFI_EVENT_POINT_REFUSED);
+    wifi_events_post(&pending, WIFI_EVENT_CONNECTED);
+    CHECK(wifi_events_take(&pending, &event) && event == WIFI_EVENT_CONNECTED);
+    CHECK(!wifi_events_take(&pending, &event));
 }
 
 int main(void)
