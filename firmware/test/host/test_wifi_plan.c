@@ -212,6 +212,39 @@ static void test_connection_cancels_access_point_retry(void)
     CHECK(!step(WIFI_EVENT_RESCUE_DUE, 300000).start_access_point);
 }
 
+/* A network of several access points: one that refuses the device costs no pause while another
+ * is untried, and does not lengthen the pauses between rounds. */
+static void test_refusing_point_costs_no_pause(void)
+{
+    wifi_plan_init(&plan, true, false);
+    CHECK(step(WIFI_EVENT_STARTED, 0).connect);
+    wifi_plan_actions_t actions = step(WIFI_EVENT_POINT_REFUSED, 4000);
+    CHECK(actions.connect && actions.retry_in_ms == 0 && !actions.start_access_point);
+    CHECK(plan.phase == WIFI_PHASE_CONNECTING && plan.failed_attempts == 0);
+    /* the last point refused as well: the round is over, the first pause follows */
+    actions = step(WIFI_EVENT_DISCONNECTED, 5000);
+    CHECK(!actions.connect && actions.retry_in_ms == 2000);
+    CHECK(step(WIFI_EVENT_RETRY_DUE, 7000).connect);
+    CHECK(step(WIFI_EVENT_POINT_REFUSED, 11000).connect);
+    CHECK(step(WIFI_EVENT_DISCONNECTED, 12000).retry_in_ms == 4000);
+
+    /* still nothing after two minutes: the setup access point comes up, attempts go on */
+    actions = step(WIFI_EVENT_POINT_REFUSED, 121 * 1000);
+    CHECK(actions.connect && actions.start_access_point && plan.phase == WIFI_PHASE_RESCUE);
+    actions = step(WIFI_EVENT_POINT_REFUSED, 125 * 1000);
+    CHECK(actions.connect && !actions.start_access_point);
+
+    /* joined at last */
+    CHECK(step(WIFI_EVENT_CONNECTED, 126 * 1000).stop_access_point);
+    CHECK(plan.phase == WIFI_PHASE_ONLINE);
+
+    /* without a stored network or with Wi-Fi off the event starts nothing */
+    wifi_plan_init(&plan, false, false);
+    CHECK(!step(WIFI_EVENT_POINT_REFUSED, 0).connect);
+    wifi_plan_init(&plan, false, true);
+    CHECK(!step(WIFI_EVENT_POINT_REFUSED, 0).connect);
+}
+
 int main(void)
 {
     test_no_network_is_setup();
@@ -226,5 +259,6 @@ int main(void)
     test_access_point_start_retries(false);
     test_access_point_start_retries(true);
     test_connection_cancels_access_point_retry();
+    test_refusing_point_costs_no_pause();
     REPORT();
 }
