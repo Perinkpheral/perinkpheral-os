@@ -101,6 +101,8 @@ static bool s_is_looking_in_one_place;
  * attempt under way got as far as joining its point. */
 static wifi_avoided_t s_avoided;
 static atomic_bool    s_joined_point;
+/* Points of the network left to try after the one of the attempt under way. */
+static atomic_int s_points_untried;
 
 static void on_station_joined(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -200,8 +202,9 @@ static void on_station_disconnected(void *arg, esp_event_base_t base, int32_t id
         wifi_status_lost(&s_wifi.status);
         xSemaphoreGive(s_wifi.lock);
     }
-    if (!atomic_load(&s_wifi.radio_stopped) &&
-        wifi_search_point_refused(atomic_exchange(&s_joined_point, false), lost->reason)) {
+    bool is_refused = !atomic_load(&s_wifi.radio_stopped) &&
+                      wifi_search_point_refused(atomic_exchange(&s_joined_point, false), lost->reason);
+    if (is_refused) {
         /* This point refused the device: the next attempt tries another. */
         wifi_avoided_add(&s_avoided, lost->bssid);
     }
@@ -210,7 +213,8 @@ static void on_station_disconnected(void *arg, esp_event_base_t base, int32_t id
         s_is_looking_in_one_place = false;
         s_found_at.is_known = false;
     }
-    post(WIFI_EVENT_DISCONNECTED);
+    post(is_refused && atomic_exchange(&s_points_untried, 0) > 0 ? WIFI_EVENT_POINT_REFUSED
+                                                                 : WIFI_EVENT_DISCONNECTED);
 }
 
 /* The station has started: a connect request is accepted only from now on. */
@@ -306,38 +310,43 @@ static void connect(void)
     config.sta.threshold.authmode = s_wifi.password[0] != '\0' ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
     config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
     s_is_looking_in_one_place = s_found_at.is_known && strcmp(s_found_at.ssid, s_wifi.ssid) == 0;
+    int points_untried = 0;
     if (s_is_looking_in_one_place) {
         config.sta.bssid_set = true;
         memcpy(config.sta.bssid, s_found_at.access_point, sizeof config.sta.bssid);
         config.sta.channel = s_found_at.channel;
         config.sta.scan_method = WIFI_FAST_SCAN;
     } else {
-        /* Every access point of the name, strongest first, unless one refused the device: then
-         * the strongest of the others, found by a scan of their own. */
+        /* One access point per attempt, the strongest that has not refused the device, found by
+         * a scan of the device's own. Left to the radio, an attempt walks every point of the name
+         * and reports only the last one: the refusal of an earlier point would be recorded
+         * against it. */
         config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
         config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-        if (s_avoided.count > 0) {
-            wifi_point_t points[SEARCH_POINTS_MAX];
-            int          found = scan_points(points, SEARCH_POINTS_MAX);
-            int          pick = wifi_search_pick(points, found, &s_avoided, s_wifi.password[0] != '\0');
-            if (pick >= 0) {
-                config.sta.bssid_set = true;
-                memcpy(config.sta.bssid, points[pick].bssid, sizeof config.sta.bssid);
-                config.sta.channel = points[pick].channel;
-                config.sta.scan_method = WIFI_FAST_SCAN;
-                ESP_LOGI(TAG,
-                         "trying %02x:%02x:%02x:%02x:%02x:%02x, channel %d, %d dBm: %d of %d points would "
-                         "not take the device",
-                         points[pick].bssid[0], points[pick].bssid[1], points[pick].bssid[2],
-                         points[pick].bssid[3], points[pick].bssid[4], points[pick].bssid[5],
-                         points[pick].channel, points[pick].rssi, s_avoided.count, found);
-            } else if (found > 0) {
-                /* Every point found has refused once: they may accept now. */
-                ESP_LOGW(TAG, "every point of \"%s\" refused the device; trying them all again", s_wifi.ssid);
-                wifi_avoided_clear(&s_avoided);
-            }
+        bool         has_password = s_wifi.password[0] != '\0';
+        wifi_point_t points[SEARCH_POINTS_MAX];
+        int          found = scan_points(points, SEARCH_POINTS_MAX);
+        int          pick = wifi_search_pick(points, found, &s_avoided, has_password);
+        if (pick < 0 && found > 0 && s_avoided.count > 0) {
+            /* Every point found has refused once: they may accept now. */
+            ESP_LOGW(TAG, "every point of \"%s\" refused the device; trying them all again", s_wifi.ssid);
+            wifi_avoided_clear(&s_avoided);
+            pick = wifi_search_pick(points, found, &s_avoided, has_password);
         }
+        if (pick >= 0) {
+            points_untried = wifi_search_count(points, found, &s_avoided, has_password) - 1;
+            config.sta.bssid_set = true;
+            memcpy(config.sta.bssid, points[pick].bssid, sizeof config.sta.bssid);
+            config.sta.channel = points[pick].channel;
+            config.sta.scan_method = WIFI_FAST_SCAN;
+            ESP_LOGI(TAG, "trying %02x:%02x:%02x:%02x:%02x:%02x, channel %d, %d dBm: %d of %d points untried",
+                     points[pick].bssid[0], points[pick].bssid[1], points[pick].bssid[2],
+                     points[pick].bssid[3], points[pick].bssid[4], points[pick].bssid[5],
+                     points[pick].channel, points[pick].rssi, points_untried, found);
+        }
+        /* No point found by the scan: the radio's own search, which also finds a hidden name. */
     }
+    atomic_store(&s_points_untried, points_untried);
     /* Before the attempt starts: the join may be reported before esp_wifi_connect() returns. */
     atomic_store(&s_joined_point, false);
     esp_err_t err = esp_wifi_set_mode(s_wifi.access_point_up ? WIFI_MODE_APSTA : WIFI_MODE_STA);
@@ -450,7 +459,8 @@ static void handle_event(wifi_plan_event_t event)
         }
         return; /* otherwise the last events of a radio that was turned off */
     }
-    if (event == WIFI_EVENT_CONNECTED || event == WIFI_EVENT_DISCONNECTED) {
+    if (event == WIFI_EVENT_CONNECTED || event == WIFI_EVENT_DISCONNECTED ||
+        event == WIFI_EVENT_POINT_REFUSED) {
         s_wifi.connecting = false;
     }
     if (event == WIFI_EVENT_CONNECTED) {

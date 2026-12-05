@@ -32,6 +32,10 @@ if(IDF_COMPILER_DIR)
     idf_build_set_property(EXTRA_CMAKE_ARGS "-DCMAKE_PROGRAM_PATH=${IDF_COMPILER_DIR}" APPEND)
 endif()
 project(perinkpheral)
+# lwIP learns a client's hardware address from the client's own packets (net/neighbor.c).
+idf_component_get_property(lwip_library lwip COMPONENT_LIB)
+target_compile_definitions(${lwip_library} PRIVATE "ESP_IDF_LWIP_HOOK_FILENAME=\"neighbor_hook.h\"")
+target_include_directories(${lwip_library} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../firmware/components/net/include")
 include("${CMAKE_CURRENT_LIST_DIR}/patches/mbedtls/patch.cmake")
 perinkpheral_use_patched_mbedtls(
     "$ENV{IDF_PATH}/components/mbedtls/mbedtls/library/x509.c"

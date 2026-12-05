@@ -42,6 +42,30 @@ int main(void)
     CHECK(wifi_search_pick(points, 3, &avoided, true) == -1); /* the open point never stands in */
     CHECK(wifi_search_pick(points, 0, &nothing, true) == -1);
 
+    /* How many points are left to choose from: the pause between attempts depends on it. */
+    CHECK(wifi_search_count(points, 3, &nothing, true) == 2);
+    CHECK(wifi_search_count(points, 3, &nothing, false) == 1);
+    CHECK(wifi_search_count(points, 3, &avoided, true) == 0);
+    wifi_avoided_t one = { 0 };
+    wifi_avoided_add(&one, node);
+    CHECK(wifi_search_count(points, 3, &one, true) == 1);
+
+    /* The radio reports only the last point of a walk over the name, so each attempt names one
+     * point. The node never answers, the router refuses once: every refusal is recorded against
+     * the point that made it, and the router is tried again in the next round. */
+    wifi_avoided_t round = { 0 };
+    CHECK(wifi_search_pick(points, 3, &round, true) == 0);
+    wifi_avoided_add(&round, points[0].bssid);
+    CHECK(wifi_search_count(points, 3, &round, true) == 1);
+    CHECK(wifi_search_pick(points, 3, &round, true) == 1);
+    wifi_avoided_add(&round, points[1].bssid);
+    CHECK(wifi_search_pick(points, 3, &round, true) == -1);
+    wifi_avoided_clear(&round);
+    CHECK(wifi_search_pick(points, 3, &round, true) == 0);
+
+    /* The table holds every point a scan keeps: a round ends with all of them avoided. */
+    CHECK(WIFI_SEARCH_AVOIDED_MAX >= 8);
+
     /* A full table removes the oldest first. */
     wifi_avoided_t full = { 0 };
     for (uint8_t i = 1; i <= WIFI_SEARCH_AVOIDED_MAX + 1; i++) {

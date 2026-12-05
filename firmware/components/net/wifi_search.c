@@ -55,3 +55,14 @@ int wifi_search_pick(const wifi_point_t *points, int count, const wifi_avoided_t
     }
     return best;
 }
+
+int wifi_search_count(const wifi_point_t *points, int count, const wifi_avoided_t *avoided, bool has_password)
+{
+    int usable = 0;
+    for (int i = 0; i < count; i++) {
+        if (!wifi_avoided_has(avoided, points[i].bssid) && points[i].secured == has_password) {
+            usable++;
+        }
+    }
+    return usable;
+}
