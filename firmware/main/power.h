@@ -60,6 +60,12 @@ void power_record_press(void);
 /* Handles DEADLINE_AWAKE_WINDOW: the awake period after a press is over. */
 void power_awake_period_ended(void);
 
+/* The caller's work runs at full processor speed until power_work_end(). Counted: every begin is
+ * matched by an end. Power saving lets the processor slow down only between works; a task that
+ * waits (a queue, the panel's BUSY) ends its work first. Called after power_start(). */
+void power_work_begin(void);
+void power_work_end(void);
+
 #ifdef __cplusplus
 }
 #endif

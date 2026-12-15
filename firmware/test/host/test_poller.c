@@ -121,6 +121,12 @@ void wifi_get_status(wifi_status_t *status)
 {
     *status = network;
 }
+void power_work_begin(void)
+{
+}
+void power_work_end(void)
+{
+}
 bool power_is_saving(void)
 {
     return saving_power;

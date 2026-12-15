@@ -108,6 +108,12 @@ int64_t esp_timer_get_time(void)
     return uptime_ms * US_PER_MS;
 }
 
+void power_work_begin(void)
+{
+}
+void power_work_end(void)
+{
+}
 void power_record_press(void)
 {
     power_presses++;

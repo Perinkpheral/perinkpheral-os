@@ -276,6 +276,12 @@ bool wifi_is_online(void)
 {
     return true;
 }
+void power_work_begin(void)
+{
+}
+void power_work_end(void)
+{
+}
 bool power_is_saving(void)
 {
     return false;

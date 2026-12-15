@@ -40,7 +40,7 @@ static struct {
     bool                                 saving_before_contention;
     unsigned                             contentions;
     bool                                 fail_mutex_create;
-    bool                                 fail_pm_create;
+    int                                  fail_pm_create; /* lock creations still to fail */
     bool                                 fail_pm_configure;
     bool                                 mutex_failed;
     bool                                 pm_create_failed;
@@ -128,8 +128,8 @@ esp_err_t esp_pm_lock_create(esp_pm_lock_type_t type, int arg, const char *name,
     }
     /* ESP-IDF esp_pm.h: invalid lock types abort; NULL names are valid. */
     configASSERT(type >= ESP_PM_CPU_FREQ_MAX && type < ESP_PM_LOCK_MAX);
-    if (fake.fail_pm_create) {
-        fake.fail_pm_create = false;
+    if (fake.fail_pm_create > 0) {
+        fake.fail_pm_create--;
         fake.pm_create_failed = true;
         return ESP_ERR_NO_MEM;
     }
@@ -396,6 +396,7 @@ static void reset_case(void)
     s_reachable_reported = false;
     s_stay_up = NULL;
     s_is_staying_up = false;
+    s_full_speed = NULL;
     memset(&fake, 0, sizeof fake);
     fake.task = 1;
     fake.now_ms = 1000000;
@@ -824,13 +825,13 @@ static void test_failures(void)
     finish_case();
 
     reset_case();
-    fake.fail_pm_create = true;
+    fake.fail_pm_create = 2; /* the work lock, then the cable's */
     power_on_reachable(reachable_changed);
     power_start(POWER_AUTO);
     /* ESP-IDF esp_pm.h: allocation can fail without returning a handle.
      * specification, Power and profiles: the user window/radio still work. */
     CHECK(fake.pm_create_failed);
-    CHECK(s_stay_up == NULL);
+    CHECK(s_stay_up == NULL && s_full_speed == NULL);
     CHECK(fake.radio_on);
     EVENTS(true);
     power_record_press();
@@ -996,7 +997,7 @@ static void test_fake_contracts(void)
     CHECK(lock->depth > 0);
     CHECK(esp_pm_lock_release(lock) == ESP_OK);
     CHECK(lock->depth == 0);
-    fake.fail_pm_create = true;
+    fake.fail_pm_create = 1;
     lock = NULL;
     CHECK(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, NULL, &lock) == ESP_ERR_NO_MEM);
     CHECK(lock == NULL);
@@ -1146,13 +1147,47 @@ static void finding_plugged_holds(void)
 }
 #endif
 
+static void test_idle_speed(void)
+{
+    /* power.c, CPU_IDLE_MHZ: the processor slows between works only while saving and outside
+     * the awake period; a work holds full speed. */
+    start_case(POWER_ALWAYS, false, false);
+    CHECK(fake.pm.min_freq_mhz == 160 && fake.pm.max_freq_mhz == 160);
+    advance_to(fake.now_ms + AWAKE_MS);
+    CHECK(fake.pm.min_freq_mhz == 40 && fake.pm.light_sleep_enable);
+    power_work_begin();
+    power_work_begin();
+    CHECK(s_full_speed != NULL && s_full_speed->type == ESP_PM_CPU_FREQ_MAX && s_full_speed->depth == 2);
+    power_work_end();
+    power_work_end();
+    CHECK(s_full_speed->depth == 0);
+    power_record_press();
+    CHECK(fake.pm.min_freq_mhz == 160);
+    advance_to(fake.now_ms + AWAKE_MS);
+    CHECK(fake.pm.min_freq_mhz == 40);
+    power_set_mode(POWER_NEVER);
+    CHECK(fake.pm.min_freq_mhz == 160 && !fake.pm.light_sleep_enable);
+    finish_case();
+
+    /* Without the lock nothing would hold full speed for a work: the processor stays fast. */
+    reset_case();
+    fake.fail_pm_create = 1;
+    power_start(POWER_ALWAYS);
+    CHECK(s_full_speed == NULL);
+    advance_to(fake.now_ms + AWAKE_MS);
+    CHECK(fake.pm.min_freq_mhz == 160 && fake.pm.light_sleep_enable);
+    power_work_begin();
+    power_work_end();
+    finish_case();
+}
+
 int main(int argc, char **argv)
 {
     void (*const cases[])(
-        void) = { test_profiles,        test_presses,      test_nested_holds, test_cable_checks,
-                  test_setting_changes, test_auto_setting, test_usb,          test_failures,
-                  test_fake_contracts,  test_contention,   test_reentrancy,   test_holds_across_profiles,
-                  test_watcher_registry };
+        void) = { test_profiles,         test_presses,      test_nested_holds, test_cable_checks,
+                  test_setting_changes,  test_auto_setting, test_usb,          test_failures,
+                  test_fake_contracts,   test_contention,   test_reentrancy,   test_holds_across_profiles,
+                  test_watcher_registry, test_idle_speed };
     bool reverse = argc > 1 && strcmp(argv[1], "reverse") == 0;
     for (size_t n = 0; n < sizeof cases / sizeof cases[0]; n++) {
         size_t i = reverse ? sizeof cases / sizeof cases[0] - 1 - n : n;

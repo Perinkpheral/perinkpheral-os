@@ -23,8 +23,9 @@ _Static_assert(DISPLAY_WIDTH == EPD_W && DISPLAY_HEIGHT == EPD_H,
 
 static const char *TAG = "display";
 
-/* How long the panel stays out of deep sleep after a partial refresh, so that the next one
- * (a row of pictures, steps through a menu) needs no reset. */
+/* How long the panel stays out of deep sleep after a partial refresh that a press, a request or
+ * a row of pictures caused, so that the next one needs no reset. The chip does not enter light
+ * sleep meanwhile; after a data refresh, which nothing follows soon, the panel sleeps at once. */
 #define PANEL_AWAKE_MS               1500
 #define KEEPALIVE_WITHOUT_A_FRAME_MS (60 * 1000)
 /* A failed keep-alive refresh is retried after this: nothing else redraws a static screen, and a
@@ -93,11 +94,12 @@ static refresh_kind_t refresh_panel(const uint8_t *frame, refresh_reason_t why, 
         deadlines_cancel(DEADLINE_PANEL_SLEEP, 0, 0);
     } else {
         window = window_for(frame);
-        *err = epd_show_partial(frame, &window, true);
-        if (*err == ESP_OK) {
+        bool stays_awake = refresh_policy_expects_more(why);
+        *err = epd_show_partial(frame, &window, stays_awake);
+        if (*err == ESP_OK && stays_awake) {
             deadlines_set_in(DEADLINE_PANEL_SLEEP, 0, 0, PANEL_AWAKE_MS);
         } else {
-            epd_sleep(); /* never left awake after a fault */
+            epd_sleep(); /* never left awake after a fault, nor after data */
             deadlines_cancel(DEADLINE_PANEL_SLEEP, 0, 0);
         }
     }

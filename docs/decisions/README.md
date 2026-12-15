@@ -55,3 +55,4 @@ and exclude machine-specific paths and secrets. KiB means 1,024 bytes; KB means
 | [0014](0014-tcp-exchange.md) | One TCP exchange per request for applications | 2026-12-05 | accepted |
 | [0015](0015-neighbor-from-packet.md) | Hardware address of a client taken from its packet | 2026-12-05 | accepted |
 | [0016](0016-panel-spi-dma.md) | Panel bytes over SPI2 with DMA, CS held over each transfer | 2026-12-15 | accepted |
+| [0017](0017-idle-power.md) | Less awake time while power saving: the panel after data, the idle clock | 2026-12-15 | accepted |
