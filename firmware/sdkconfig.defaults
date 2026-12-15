@@ -98,3 +98,7 @@ CONFIG_BOOTLOADER_FACTORY_RESET_PIN_LOW=y
 CONFIG_BOOTLOADER_HOLD_TIME_GPIO=3
 CONFIG_BOOTLOADER_OTA_DATA_ERASE=y
 CONFIG_BOOTLOADER_DATA_FACTORY_RESET=""
+
+# The panel's bytes over SPI2 with DMA; recovery keeps clocking them out by hand.
+# docs/decisions/0016-panel-spi-dma.md.
+CONFIG_EPD_SPI_DMA=y

@@ -335,19 +335,28 @@ project need `WASI_SDK_PATH` in the CMake environment.
 ## Panel driver
 
 `firmware/components/epd/epd.c` follows Waveshare's `epd4in2_V2` command sequence with
-the adaptations in `hardware/README.md`. Three measured constraints:
+the adaptations in `hardware/README.md`. Measured constraints:
 
-- **CS toggles per byte** by GPIO. CS held low over a block starts a refresh that never
-  ends: BUSY stays high for 30 s and more and the image fades to grey.
-- **Bytes are clocked by hand** (`tx()`), not by the SPI driver: mode 0, at least 75 ns
-  per clock half, CS high between bytes. Keep the twelve-NOP delays.
+- **Two transports.** Main (`CONFIG_EPD_SPI_DMA=y` in `sdkconfig.defaults`): SPI2 through
+  the GPIO matrix at 10 MHz with DMA, CS low over each transfer, one clock of CS setup
+  and hold. Recovery and the fallback: bytes clocked by hand (`tx_registers()`), mode 0,
+  at least 75 ns per clock half, CS toggled per byte; keep the twelve-NOP delays.
+- **The lines are on SPI2 only during a show** (`stay_up()` to `deep_sleep()`, light
+  sleep held off), on the GPIO registers at CS high and SCLK low otherwise.
+- **A failed SPI2 transfer fails the show**: the controller is reset and sent to sleep,
+  and the display service sends the next frame whole.
 - **Every BUSY wait is bounded**: init 1 s, full 4 s, partial 3 s. A timed-out refresh
   resets and sleeps the controller. After deep sleep (`0x10`) BUSY stays high; the next
   show starts with a hardware reset.
+- Block CS hung BUSY on the bench in 2026-11 and works since 2026-12-15
+  (`docs/decisions/0016-panel-spi-dma.md`). If the grey image or BUSY timeouts return,
+  build with `CONFIG_EPD_SPI_DMA=n`.
 
 Further facts:
 
-- A byte takes about 8 microseconds, a frame 0.12 s.
+- Over SPI2 a frame takes 12 ms and the CPU is free; by hand a byte takes about
+  8 microseconds, a frame 0.12 s, all of it on the CPU.
+- Over SPI2 a partial window is widened to whole rows, which go in one transfer.
 - Only `display.c` touches the panel. The main event loop submits completed frames to
   `display_show(frame, reason)`; the service keeps a copy of the panel, skips an
   unchanged frame and may answer "deferred".
@@ -362,7 +371,7 @@ Further facts:
   (`sdkconfig.defaults`). The efuse that silences the ROM boot log is irreversible: do
   not touch it.
 - IOMUX SPI2 on the C6 is CS0 = GPIO16, MISO = GPIO2 (BUSY and button 3). The panel
-  uses GPIO software SPI.
+  takes SPI2 through the GPIO matrix, without MISO.
 - `CONFIG_FREERTOS_HZ=1000`. At 100 Hz `pdMS_TO_TICKS(5)` is zero and the button task
   starves the rest; the boot log then stops after the button pins are reported.
 - `board_init()` drives the antenna switch before the radio starts.
