@@ -7,6 +7,7 @@ the previous release. Notes appear on GitHub, in the flasher and on the device's
 ## 0.4.2
 
 - The panel receives its frames over SPI with DMA: a frame takes 12 ms instead of 0.12-0.24 s, and the processor is free for the network, the application and the buttons during a refresh. Recovery keeps the previous driver.
+- While power saving, a refresh for data no longer keeps the device awake 1.5 s after it, and the processor waits at 40 MHz instead of 160 MHz.
 
 ## 0.4.0
 

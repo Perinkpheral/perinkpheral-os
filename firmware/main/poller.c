@@ -358,7 +358,9 @@ void poller_task_rest(void)
         }
     }
     s_is_resting = s_recheck_in_ms == NEVER;
+    power_work_end();
     ulTaskNotifyTake(pdTRUE, timeout);
+    power_work_begin();
     s_is_resting = false;
 }
 
@@ -830,6 +832,7 @@ static bool run_wanted_poll(void)
 static void poller_task(void *arg)
 {
     (void)arg;
+    power_work_begin();
     for (;;) {
         s_recheck_in_ms = NEVER;
         poller_net_connection_left_ms();

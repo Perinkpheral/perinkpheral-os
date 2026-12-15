@@ -201,6 +201,15 @@ static void test_a_row_of_pictures(void)
     CHECK(p.partials == 0);
 }
 
+static void test_expects_more(void)
+{
+    CHECK(refresh_policy_expects_more(REFRESH_FOR_BUTTON));
+    CHECK(refresh_policy_expects_more(REFRESH_FOR_ROW));
+    CHECK(refresh_policy_expects_more(REFRESH_FOR_REQUEST));
+    CHECK(!refresh_policy_expects_more(REFRESH_FOR_DATA));
+    CHECK(!refresh_policy_expects_more(REFRESH_FOR_KEEPALIVE));
+}
+
 int main(void)
 {
     test_wait();
@@ -213,5 +222,6 @@ int main(void)
     test_cleaning_after_the_last_blink();
     test_on_request();
     test_a_row_of_pictures();
+    test_expects_more();
     REPORT();
 }

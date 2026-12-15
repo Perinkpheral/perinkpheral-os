@@ -247,7 +247,11 @@ static uint32_t show_pending_frame(wm_t *wm, gfx_t *screen)
     }
     s_wait_logged = false;
     wm_draw(wm, screen);
-    switch (display_show(s_frame, reason)) {
+    /* A refresh is mostly waiting for the panel: it runs at the idle speed. */
+    power_work_end();
+    display_result_t shown = display_show(s_frame, reason);
+    power_work_begin();
+    switch (shown) {
     case DISPLAY_DEFERRED:
         return display_wait_ms(reason);
     case DISPLAY_FAILED:
@@ -479,7 +483,9 @@ static void answer_deadlines(void)
             display_rest();
             break;
         case DEADLINE_PANEL_KEEPALIVE:
+            power_work_end();
             display_keepalive();
+            power_work_begin();
             break;
         case DEADLINE_POLL:
             poller_poll_is_due(due.owner, due.number);
@@ -589,6 +595,7 @@ void host_run(void)
     wm_before_switch(&host_wm, before_switch, NULL);
     events_set_host_loop_task();
     poller_start();
+    power_work_begin();
 
     int events_since_shown = 0;
     for (;;) {
@@ -602,7 +609,10 @@ void host_run(void)
         events_since_shown++;
 
         event_t event;
-        if (!events_wait(&event, wait_ms)) {
+        power_work_end();
+        bool has_event = events_wait(&event, wait_ms);
+        power_work_begin();
+        if (!has_event) {
             continue;
         }
         const scene_t *scene_before = host_wm.current;

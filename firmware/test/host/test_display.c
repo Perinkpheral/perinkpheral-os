@@ -12,6 +12,8 @@
 
 static int64_t clock_ms;
 static int     full_shows, partial_shows;
+static bool    last_partial_stays_awake;
+static int     sleep_deadlines_set;
 
 int64_t esp_timer_get_time(void)
 {
@@ -44,6 +46,7 @@ bool deadlines_set_in(deadline_kind_t kind, uint32_t owner, int number, int64_t 
     (void)owner;
     (void)number;
     (void)in_ms;
+    sleep_deadlines_set += kind == DEADLINE_PANEL_SLEEP;
     return true;
 }
 void deadlines_cancel(deadline_kind_t kind, uint32_t owner, int number)
@@ -68,7 +71,7 @@ esp_err_t epd_show_partial(const uint8_t *frame, const frame_box_t *window, bool
 {
     (void)frame;
     (void)window;
-    (void)awake;
+    last_partial_stays_awake = awake;
     partial_shows++;
     return ESP_OK;
 }
@@ -78,7 +81,7 @@ void epd_sleep(void)
 
 int main(void)
 {
-    const refresh_policy_cfg_t policy = { .min_data_ms = 60000, .keepalive_ms = 86400000 };
+    const refresh_policy_cfg_t policy = { .min_data_ms = 60000, .full_every = 255, .keepalive_ms = 86400000 };
     static uint8_t             frame[DISPLAY_FRAME_SIZE];
     memset(frame, 0xFF, sizeof frame);
     display_start(&policy);
@@ -95,5 +98,15 @@ int main(void)
     CHECK(display_show(frame, REFRESH_FOR_CLEAN) == DISPLAY_SHOWN);
     CHECK(full_shows == 3);
     CHECK(display_show(frame, REFRESH_FOR_BUTTON) == DISPLAY_UNCHANGED);
+
+    /* A press keeps the panel awake for the next one; data, which nothing follows soon, does not. */
+    frame[0] = 0x00;
+    clock_ms = 10000;
+    CHECK(display_show(frame, REFRESH_FOR_BUTTON) == DISPLAY_SHOWN);
+    CHECK(partial_shows == 1 && last_partial_stays_awake && sleep_deadlines_set == 1);
+    frame[0] = 0xFF;
+    clock_ms = 70000;
+    CHECK(display_show(frame, REFRESH_FOR_DATA) == DISPLAY_SHOWN);
+    CHECK(partial_shows == 2 && !last_partial_stays_awake && sleep_deadlines_set == 1);
     REPORT();
 }

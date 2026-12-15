@@ -74,6 +74,11 @@ uint32_t refresh_policy_wait_ms(const refresh_policy_t *p, const refresh_policy_
     return at_ms > now_ms ? (uint32_t)(at_ms - now_ms) : 0;
 }
 
+bool refresh_policy_expects_more(refresh_reason_t why)
+{
+    return why != REFRESH_FOR_DATA && why != REFRESH_FOR_KEEPALIVE;
+}
+
 void refresh_policy_record(refresh_policy_t *p, refresh_kind_t kind, refresh_reason_t why, int64_t now_ms)
 {
     if (kind == REFRESH_NONE) {

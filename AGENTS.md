@@ -361,8 +361,9 @@ Further facts:
   `display_show(frame, reason)`; the service keeps a copy of the panel, skips an
   unchanged frame and may answer "deferred".
 - The first image after boot is full: it fills RAM 0x26 that partial updates compare
-  against. The panel sleeps (mode 1, RAM kept) after a full show, and 1.5 s after a
-  partial one (`display_rest()`).
+  against. The panel sleeps (mode 1, RAM kept) after a full show and after a
+  partial one for data; 1.5 s after a partial one for a press, a request or a row of
+  pictures (`refresh_policy_expects_more()`, `display_rest()`).
 - No waveforms of our own (`0x32`).
 
 ## Board and system

@@ -19,7 +19,12 @@
 
 static const char *TAG = "power";
 
-#define CPU_MHZ 160
+#define CPU_MHZ      160
+/* While power saving and between the awake periods, the processor waits at the crystal's
+ * frequency: a panel refresh (BUSY, the reset) is mostly waiting. The main event loop and the
+ * poller hold CPU_MHZ while they work (power_work_begin); the radio and the panel's SPI raise
+ * the frequency with their own locks. */
+#define CPU_IDLE_MHZ 40
 
 static SemaphoreHandle_t s_lock;
 static bool              s_is_saving;
@@ -56,11 +61,15 @@ static void apply_radio(void)
     wifi_set_radio(!s_is_saving || s_radio_holds > 0 || s_is_awake_for_user);
 }
 
+static esp_pm_lock_handle_t s_full_speed;
+
+/* Requires the lock. */
 static void apply_sleep(void)
 {
+    bool            is_idle_slow = s_is_saving && !s_is_awake_for_user && s_full_speed != NULL;
     esp_pm_config_t config = {
         .max_freq_mhz = CPU_MHZ,
-        .min_freq_mhz = CPU_MHZ,
+        .min_freq_mhz = is_idle_slow ? CPU_IDLE_MHZ : CPU_MHZ,
         .light_sleep_enable = s_is_saving,
     };
     esp_err_t result = esp_pm_configure(&config);
@@ -131,6 +140,7 @@ void power_awake_period_ended(void)
     s_is_awake_for_user = false;
     stay_up(false);
     apply_radio();
+    apply_sleep();
     xSemaphoreGive(s_lock);
     notify_reachable();
 }
@@ -169,10 +179,10 @@ static bool set_saving(bool is_saving)
         /* A person is present: the setting was saved or the cable changed. */
         stay_awake_for_user();
         apply_radio();
+        apply_sleep();
     }
     xSemaphoreGive(s_lock);
     if (changed) {
-        apply_sleep();
         notify_reachable();
         ESP_LOGI(TAG, "%s", is_saving ? "saving power" : "not saving power");
     }
@@ -192,12 +202,15 @@ void power_start(power_mode_t mode)
     s_lock = xSemaphoreCreateMutex();
     configASSERT(s_lock != NULL);
     s_mode = mode;
+    if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "work", &s_full_speed) != ESP_OK) {
+        s_full_speed = NULL; /* the processor then never slows down */
+    }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_is_saving = is_to_save(mode);
     stay_awake_for_user();
     apply_radio();
-    xSemaphoreGive(s_lock);
     apply_sleep();
+    xSemaphoreGive(s_lock);
     notify_reachable();
     retry_later();
     /* Not re-enumerated: the cable state is unknown this early, and a connected computer
@@ -265,10 +278,27 @@ void power_record_press(void)
     bool was_awake = s_is_awake_for_user;
     stay_awake_for_user();
     apply_radio();
+    if (!was_awake) {
+        apply_sleep();
+    }
     xSemaphoreGive(s_lock);
     notify_reachable();
     if (!was_awake) {
         /* Only the first press after a rest: re-enumeration takes a moment. */
         show_to_the_computer();
+    }
+}
+
+void power_work_begin(void)
+{
+    if (s_full_speed != NULL) {
+        esp_pm_lock_acquire(s_full_speed);
+    }
+}
+
+void power_work_end(void)
+{
+    if (s_full_speed != NULL) {
+        esp_pm_lock_release(s_full_speed);
     }
 }

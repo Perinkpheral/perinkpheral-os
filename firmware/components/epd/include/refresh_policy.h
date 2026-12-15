@@ -69,6 +69,10 @@ refresh_kind_t refresh_policy_decide(const refresh_policy_t *p, const refresh_po
 uint32_t refresh_policy_wait_ms(const refresh_policy_t *p, const refresh_policy_cfg_t *cfg,
                                 refresh_reason_t why, int64_t now_ms);
 
+/* Whether another refresh may follow a partial one for `why` within moments, so that the panel is
+ * worth keeping out of deep sleep for it. Data refreshes are at least min_data_ms apart. */
+bool refresh_policy_expects_more(refresh_reason_t why);
+
 /* Records the refresh that was made. */
 void refresh_policy_record(refresh_policy_t *p, refresh_kind_t kind, refresh_reason_t why, int64_t now_ms);
 
