@@ -1,0 +1,13 @@
+menu "Panel driver"
+
+    config EPD_SPI_DMA
+        bool "Send the panel's bytes over SPI2 with DMA"
+        default n
+        help
+            The main firmware sends the panel's commands and frames over SPI2
+            through the GPIO matrix, with DMA and CS held low over each
+            transfer. Off, the bytes are clocked out by hand through the GPIO
+            registers with CS toggled per byte, as recovery keeps doing.
+            docs/decisions/0016-panel-spi-dma.md.
+
+endmenu

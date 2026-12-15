@@ -151,9 +151,10 @@ Firmware versions are MAJOR.MINOR.PATCH:
 
 - Do not edit `firmware/components/wasm3/wasm3` beyond its two documented local
   changes, or any `managed_components/` directory.
-- Do not change the panel driver's command sequence, waveforms or waits. Keep CS
-  toggled per byte, the hand-clocked bytes and the bounded BUSY waits (`AGENTS.md`,
-  "Panel driver").
+- Do not change the panel driver's command sequence, waveforms or waits. Keep the
+  bounded BUSY waits; the main firmware's SPI2 transfers as `AGENTS.md`, "Panel
+  driver", describes them; and per-byte CS with hand-clocked bytes in recovery and the
+  fallback (`docs/decisions/0016-panel-spi-dma.md`).
 - Do not keep more than one wasm instance or more than one TLS connection.
 - Do not design for PSRAM.
 - Do not add Arduino, ESPHome, LVGL, GxEPD2 or Home Assistant code.

@@ -5,13 +5,18 @@
 #include "epd.h"
 
 #include "driver/gpio.h"
+#include "driver/spi_master.h"
 #include "esp_log.h"
 #include "esp_pm.h"
+#include "esp_rom_gpio.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal/gpio_ll.h"
+#include "sdkconfig.h"
+#include "soc/gpio_sig_map.h"
 #include "soc/gpio_struct.h"
+#include "soc/spi_periph.h"
 
 /* Sequences follow waveshareteam/e-Paper, epd4in2_V2 (Init, Init_Fast, Display_Base,
  * Display_Fast, Display_Partial, PartialDisplay), byte for byte. See hardware/README.md for what
@@ -61,13 +66,24 @@ static bool         s_ready;
  * controller turns the panel voltages off at the end of every refresh, awake or not. */
 static bool s_is_awake;
 
-/* The bytes are clocked out by hand. The panel sees what a mode 0 SPI master sends: data bit set
- * while the clock is low and taken on its rise, CS low for one byte and high after it, at about
- * 3 MHz of the 20 MHz the controller allows. The SPI driver sent the same at 2 MHz and spent
- * four times the byte time on setup: 0.3 s per frame.
+/* Two ways to send bytes. Both are what a mode 0 SPI master sends: data bit set while the clock
+ * is low and taken on its rise.
  *
- * A wait is twelve nop instructions, written out and not looped: 75 ns at 160 MHz, longer at a
- * lower clock. The controller requires 25 ns per clock half. */
+ * SPI2 with DMA (CONFIG_EPD_SPI_DMA, main firmware): MOSI, SCLK and CS through the GPIO matrix,
+ * CS low over each transfer, a frame of 15000 bytes in 12 ms at 10 MHz while the task sleeps.
+ * The lines are connected to SPI2 only while light sleep is held off (stay_up() to deep_sleep());
+ * between shows they are on the GPIO registers at CS high and SCLK low, whatever SPI2 keeps
+ * through light sleep. docs/decisions/0016-panel-spi-dma.md.
+ *
+ * By hand through the GPIO registers (recovery, and where SPI2 cannot be used): CS low for one
+ * byte and high after it, about 8 us a byte. A wait is twelve nop instructions, written out and
+ * not looped: 75 ns at 160 MHz, longer at a lower clock. */
+#ifdef CONFIG_EPD_SPI_DMA
+#define EPD_SPI_DMA 1
+#else
+#define EPD_SPI_DMA 0
+#endif
+
 #define EMPTY_INSTRUCTION() __asm__ __volatile__("nop")
 
 static inline __attribute__((always_inline)) void short_delay(void)
@@ -91,9 +107,8 @@ static inline __attribute__((always_inline)) void set_pin(int gpio, int level)
     gpio_ll_set_level(&GPIO, (uint32_t)gpio, (uint32_t)level);
 }
 
-/* CS low, one byte, CS high. Holding CS over a block of data makes the refresh on this module
- * never finish. */
-static void tx(const uint8_t *d, size_t n)
+/* CS low, one byte, CS high. */
+static void tx_registers(const uint8_t *d, size_t n)
 {
     const int cs = s_cfg.cs_gpio, clock = s_cfg.sclk_gpio, mosi = s_cfg.mosi_gpio;
     for (size_t i = 0; i < n; i++) {
@@ -113,6 +128,123 @@ static void tx(const uint8_t *d, size_t n)
         short_delay();
         short_delay();
         short_delay();
+    }
+}
+
+/* Waveshare's Raspberry Pi driver runs the panel at 10 MHz; the controller takes writes up to
+ * 20 MHz. */
+#define SPI_CLOCK_HZ    (10 * 1000 * 1000)
+/* One clock of CS before the first bit and after the last: 100 ns, the controller asks 60. */
+#define SPI_CS_CLOCKS   1
+/* Up to this many bytes go in the transaction itself, without DMA, the task waiting. */
+#define SPI_SMALL_BYTES 4
+
+enum { LINE_MOSI, LINE_SCLK, LINE_CS, LINE_COUNT };
+
+static spi_device_handle_t s_spi;
+/* The SPI2 output signal of each line. */
+static uint32_t s_line_signals[LINE_COUNT];
+/* The lines are connected to SPI2 now. */
+static bool s_is_routed;
+/* The first failure of SPI2 since the show began; the show reports it. */
+static esp_err_t s_tx_err;
+
+static const spi_bus_config_t SPI_BUS = {
+    .miso_io_num = -1,
+    .quadwp_io_num = -1,
+    .quadhd_io_num = -1,
+    .max_transfer_sz = EPD_COLUMNS * EPD_H,
+};
+
+/* Sets up SPI2 for the panel. On failure nothing of it is kept and the lines stay on the GPIO
+ * registers, which epd_init() sets up after this. */
+static esp_err_t spi_create(void)
+{
+    spi_bus_config_t bus = SPI_BUS;
+    bus.mosi_io_num = s_cfg.mosi_gpio;
+    bus.sclk_io_num = s_cfg.sclk_gpio;
+    esp_err_t err = spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO);
+    if (err != ESP_OK) {
+        return err;
+    }
+    const spi_device_interface_config_t device = {
+        .mode = 0,
+        .clock_speed_hz = SPI_CLOCK_HZ,
+        .cs_ena_pretrans = SPI_CS_CLOCKS,
+        .cs_ena_posttrans = SPI_CS_CLOCKS,
+        .spics_io_num = s_cfg.cs_gpio,
+        .queue_size = 1,
+        .flags = SPI_DEVICE_HALFDUPLEX,
+    };
+    err = spi_bus_add_device(SPI2_HOST, &device, &s_spi);
+    if (err != ESP_OK) {
+        s_spi = NULL;
+        spi_bus_free(SPI2_HOST);
+        return err;
+    }
+    s_line_signals[LINE_MOSI] = spi_periph_signal[SPI2_HOST].spid_out;
+    s_line_signals[LINE_SCLK] = spi_periph_signal[SPI2_HOST].spiclk_out;
+    /* The first device on the bus has CS 0. */
+    s_line_signals[LINE_CS] = spi_periph_signal[SPI2_HOST].spics_out[0];
+    return ESP_OK;
+}
+
+static int line_gpio(int line)
+{
+    return line == LINE_MOSI ? s_cfg.mosi_gpio : line == LINE_SCLK ? s_cfg.sclk_gpio : s_cfg.cs_gpio;
+}
+
+/* Connects the lines to SPI2, whose idle levels are those of the GPIO registers: CS high, SCLK
+ * low. */
+static void lines_route(void)
+{
+    if (s_spi == NULL || s_is_routed) {
+        return;
+    }
+    for (int line = 0; line < LINE_COUNT; line++) {
+        esp_rom_gpio_connect_out_signal((uint32_t)line_gpio(line), s_line_signals[line], false, false);
+    }
+    s_is_routed = true;
+}
+
+/* Gives the lines back to the GPIO registers. */
+static void lines_release(void)
+{
+    if (!s_is_routed) {
+        return;
+    }
+    for (int line = 0; line < LINE_COUNT; line++) {
+        esp_rom_gpio_connect_out_signal((uint32_t)line_gpio(line), SIG_GPIO_OUT_IDX, false, false);
+    }
+    s_is_routed = false;
+}
+
+static void tx_spi(const uint8_t *d, size_t n)
+{
+    spi_transaction_t transfer = { .length = n * 8 };
+    esp_err_t         err;
+    if (n <= SPI_SMALL_BYTES) {
+        transfer.flags = SPI_TRANS_USE_TXDATA;
+        for (size_t i = 0; i < n; i++) {
+            transfer.tx_data[i] = d[i];
+        }
+        err = spi_device_polling_transmit(s_spi, &transfer);
+    } else {
+        transfer.tx_buffer = d;
+        err = spi_device_transmit(s_spi, &transfer);
+    }
+    if (err != ESP_OK && s_tx_err == ESP_OK) {
+        ESP_LOGW(TAG, "SPI2 transfer of %u bytes: %s", (unsigned)n, esp_err_to_name(err));
+        s_tx_err = err;
+    }
+}
+
+static void tx(const uint8_t *d, size_t n)
+{
+    if (s_is_routed) {
+        tx_spi(d, n);
+    } else {
+        tx_registers(d, n);
     }
 }
 
@@ -192,11 +324,16 @@ static void set_window(const frame_box_t *window)
     data(window->row >> 8);
 }
 
-/* Writes the rows of the window, each from its first byte to its last. */
+/* Writes the rows of the window, each from its first byte to its last. Whole rows lie one after
+ * another in the frame and go in one transfer. */
 static void write_ram(uint8_t reg, const uint8_t *fb, const frame_box_t *window)
 {
     cmd(reg);
     gpio_set_level(s_cfg.dc_gpio, 1);
+    if (window->columns == EPD_COLUMNS) {
+        tx(fb + window->row * EPD_COLUMNS, (size_t)(EPD_COLUMNS * window->rows));
+        return;
+    }
     for (int row = window->row; row < window->row + window->rows; row++) {
         tx(fb + row * EPD_COLUMNS + window->column, (size_t)window->columns);
     }
@@ -213,12 +350,17 @@ static bool is_inside_frame(const frame_box_t *window)
  * on the panel lines then. */
 static esp_pm_lock_handle_t s_stay_up;
 static bool                 s_stays_up;
+/* Light sleep is held off during a show: the lock exists, or power management is off. */
+static bool s_sleep_is_held;
 
 static void stay_up(void)
 {
     if (!s_stays_up && s_stay_up != NULL) {
         esp_pm_lock_acquire(s_stay_up);
         s_stays_up = true;
+    }
+    if (s_sleep_is_held) {
+        lines_route();
     }
 }
 
@@ -228,6 +370,7 @@ static void deep_sleep(void)
     data(SLEEP_KEEPING_RAM);
     vTaskDelay(pdMS_TO_TICKS(100));
     s_is_awake = false;
+    lines_release();
     if (s_stays_up) {
         esp_pm_lock_release(s_stay_up);
         s_stays_up = false;
@@ -236,6 +379,14 @@ static void deep_sleep(void)
 
 static esp_err_t finish(const char *what, int timeout_ms, bool stays_awake)
 {
+    if (s_tx_err != ESP_OK) {
+        /* The controller got part of a sequence: it is reset and sent to sleep, and the caller
+         * learns that the panel content is unknown. */
+        esp_err_t err = s_tx_err;
+        hw_reset();
+        deep_sleep();
+        return err;
+    }
     bool released = wait_busy(what, timeout_ms);
     if (!released) {
         hw_reset();
@@ -261,6 +412,15 @@ esp_err_t epd_init(const epd_config_t *cfg)
 {
     s_cfg = *cfg;
 
+    /* SPI2 first: the GPIO set-up below then takes the lines back to the GPIO registers, where
+     * they stay until the first show. */
+    if (EPD_SPI_DMA) {
+        esp_err_t spi_err = spi_create();
+        if (spi_err != ESP_OK) {
+            ESP_LOGW(TAG, "SPI2: %s; bytes go by hand", esp_err_to_name(spi_err));
+        }
+    }
+
     /* Levels first: a line that becomes an output shows its register at once, and a brief RST low
      * would wake a sleeping panel. */
     gpio_set_level(cfg->cs_gpio, 1);
@@ -281,7 +441,13 @@ esp_err_t epd_init(const epd_config_t *cfg)
         gpio_sleep_sel_dis(outputs[i]);
     }
     gpio_sleep_sel_dis(cfg->busy_gpio);
-    esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "panel", &s_stay_up);
+    err = esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "panel", &s_stay_up);
+    s_sleep_is_held = err == ESP_OK || err == ESP_ERR_NOT_SUPPORTED;
+    if (!s_sleep_is_held) {
+        /* The chip may doze off in a show: the lines stay on the GPIO registers. */
+        ESP_LOGW(TAG, "no lock against light sleep: %s; bytes go by hand", esp_err_to_name(err));
+        s_stay_up = NULL;
+    }
 
     gpio_config_t in = {
         .pin_bit_mask = 1ULL << cfg->busy_gpio,
@@ -292,7 +458,7 @@ esp_err_t epd_init(const epd_config_t *cfg)
         return err;
     }
     s_ready = true;
-    ESP_LOGI(TAG, "SSD1683 %dx%d", EPD_W, EPD_H);
+    ESP_LOGI(TAG, "SSD1683 %dx%d, %s", EPD_W, EPD_H, s_spi != NULL && s_sleep_is_held ? "SPI2" : "by hand");
     return ESP_OK;
 }
 
@@ -302,6 +468,7 @@ esp_err_t epd_show_full(const uint8_t *fb, bool is_fast)
         return ESP_ERR_INVALID_STATE;
     }
     stay_up();
+    s_tx_err = ESP_OK;
     hw_reset();
     cmd(CMD_SOFT_RESET);
     wait_busy("sw reset", BUSY_INIT_MS);
@@ -339,6 +506,7 @@ esp_err_t epd_show_partial(const uint8_t *fb, const frame_box_t *window, bool st
         return ESP_ERR_INVALID_ARG;
     }
     stay_up();
+    s_tx_err = ESP_OK;
     if (!s_is_awake) {
         hw_reset();
     }
@@ -349,9 +517,17 @@ esp_err_t epd_show_partial(const uint8_t *fb, const frame_box_t *window, bool st
     data(UPDATE_1_SECOND);
     cmd(CMD_BORDER_WAVEFORM);
     data(BORDER_FOR_PARTIAL);
-    set_window(window);
+    /* Over SPI2 the window is widened to whole rows: they go in one DMA transfer. Outside the
+     * change the frame equals both RAMs of the controller, so the wider window changes no
+     * pixel. */
+    frame_box_t sent = *window;
+    if (s_is_routed) {
+        sent.column = 0;
+        sent.columns = EPD_COLUMNS;
+    }
+    set_window(&sent);
 
-    write_ram(CMD_WRITE_RAM, fb, window);
+    write_ram(CMD_WRITE_RAM, fb, &sent);
     cmd(CMD_UPDATE_CONTROL_2);
     data(SEQUENCE_PARTIAL);
     cmd(CMD_ACTIVATE);
