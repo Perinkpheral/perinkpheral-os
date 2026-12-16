@@ -104,24 +104,13 @@ static uint8_t *pixel_byte(const gfx_t *g, int buffer_x, int buffer_y)
     return &g->bits[buffer_y * g->stride + (buffer_x >> 3)];
 }
 
-/* The 4 x 4 Bayer matrix: at shade s a pixel is inked where its entry is below s. Indexed by the
- * pixel's place in the buffer, so that two shaded shapes side by side continue one pattern. */
-static const uint8_t DITHER[4][4] = {
-    { 0, 8, 2, 10 },
-    { 12, 4, 14, 6 },
-    { 3, 11, 1, 9 },
-    { 15, 7, 13, 5 },
-};
-
 void gfx_pixel(gfx_t *g, int x, int y, bool black)
 {
     int buffer_x, buffer_y;
     if (!locate(g, x, y, &buffer_x, &buffer_y)) {
         return;
     }
-    if (black && g->shade < GFX_SHADE_SOLID) {
-        black = DITHER[buffer_y & 3][buffer_x & 3] < g->shade;
-    }
+    black = black && gfx_shade_inks(g->shade, buffer_x, buffer_y);
     uint8_t *byte = pixel_byte(g, buffer_x, buffer_y);
     if (black) {
         *byte &= (uint8_t)~pixel_mask(buffer_x);
@@ -147,10 +136,37 @@ void gfx_fill(gfx_t *g, int x, int y, int w, int h, bool black)
     int top = imax(y, g->clip_y0 - g->origin_y);
     int right = imin(x + w, g->clip_x1 - g->origin_x);
     int bottom = imin(y + h, g->clip_y1 - g->origin_y);
-    for (int row = top; row < bottom; row++) {
-        for (int column = left; column < right; column++) {
-            gfx_pixel(g, column, row, black);
+    if (left >= right || top >= bottom) {
+        return;
+    }
+    /* A row is written a byte at a time; the edge bytes keep the bits outside the rectangle.
+     * Each pixel gets what gfx_pixel would give it: the shade's pattern depends only on where
+     * the pixel is in the buffer, and the pattern repeats every four columns. */
+    int     first = left + g->origin_x, end = right + g->origin_x;
+    int     first_byte = first >> 3, last_byte = (end - 1) >> 3;
+    uint8_t first_mask = (uint8_t)(0xFF >> (first & 7));
+    uint8_t last_mask = (uint8_t)(0xFF << (7 - ((end - 1) & 7)));
+    for (int buffer_y = top + g->origin_y; buffer_y < bottom + g->origin_y; buffer_y++) {
+        uint8_t paper = 0xFF; /* the row's byte: a bit set is paper, as in the buffer */
+        if (black) {
+            paper = 0;
+            for (int bit = 0; g->shade < GFX_SHADE_SOLID && bit < 8; bit++) {
+                if (!gfx_shade_inks(g->shade, bit, buffer_y)) {
+                    paper |= gfx_bit_of(bit);
+                }
+            }
         }
+        uint8_t *row = g->bits + buffer_y * g->stride;
+        if (first_byte == last_byte) {
+            uint8_t mask = first_mask & last_mask;
+            row[first_byte] = (uint8_t)((row[first_byte] & ~mask) | (paper & mask));
+            continue;
+        }
+        row[first_byte] = (uint8_t)((row[first_byte] & ~first_mask) | (paper & first_mask));
+        if (last_byte - first_byte > 1) {
+            memset(row + first_byte + 1, paper, (size_t)(last_byte - first_byte - 1));
+        }
+        row[last_byte] = (uint8_t)((row[last_byte] & ~last_mask) | (paper & last_mask));
     }
 }
 
@@ -659,11 +675,19 @@ static int draw_text(gfx_t *g, int x, int y, const gfx_font_t *font, const char 
             int stride = gfx_row_bytes(gl->w);
             bits += gl->offset;
             for (int row = 0; row < gl->h; row++) {
-                for (int col = 0; col < gl->w; col++) {
-                    if (bits[row * stride + (col >> 3)] & gfx_bit_of(col)) {
-                        gfx_fill(g, x + (inset + gl->left + col) * scale, y + (row - gl->top) * scale, scale,
-                                 scale, black);
+                const uint8_t *line = bits + row * stride;
+                /* A run of dots in a row is one rectangle. */
+                for (int col = 0; col < gl->w;) {
+                    if ((line[col >> 3] & gfx_bit_of(col)) == 0) {
+                        col++;
+                        continue;
                     }
+                    int start = col;
+                    while (col < gl->w && (line[col >> 3] & gfx_bit_of(col)) != 0) {
+                        col++;
+                    }
+                    gfx_fill(g, x + (inset + gl->left + start) * scale, y + (row - gl->top) * scale,
+                             (col - start) * scale, scale, black);
                 }
             }
         }
@@ -745,17 +769,37 @@ void gfx_fit_text(const gfx_font_t *font, const char *text, int max_width, char 
         return;
     }
     size_t space = capacity > sizeof ELLIPSIS ? capacity - sizeof ELLIPSIS : 0;
-    size_t kept = strlen(text) < space ? strlen(text) : space;
-    for (; kept > 0; kept--) {
-        /* No space before the dots ("Saint...", not "Saint ..."), and the cut is between
-         * characters, not inside a multibyte one. */
-        if (text[kept - 1] == ' ' || gfx_is_utf8_tail(text[kept])) {
+    size_t longest = strlen(text) < space ? strlen(text) : space;
+    /* The longest cut that fits. A cut is between characters, never inside a multibyte one, so
+     * the characters before it are read the same with the dots after them as with the rest of
+     * the text, and a longer cut is never narrower: a binary search finds the same cut as trying
+     * every one from the longest down. Cuts after a space are passed over ("Saint...", not
+     * "Saint ..."). */
+    size_t fits = 0, low = 1, high = longest;
+    while (low <= high) {
+        size_t middle = low + (high - low) / 2, kept = middle;
+        while (kept >= low && gfx_is_utf8_tail(text[kept])) {
+            kept--; /* to the start of the character */
+        }
+        if (kept < low) {
+            low = middle + 1; /* no cut from low to the middle */
             continue;
         }
         snprintf(fitted, capacity, "%.*s%s", (int)kept, text, ELLIPSIS);
         if (gfx_text_font_width(font, fitted) <= max_width) {
-            return;
+            fits = kept;
+            low = kept + 1;
+        } else {
+            high = kept - 1;
         }
+    }
+    /* The space rule: the longest fitting cut, moved back past spaces and to a character's start. */
+    while (fits > 0 && (text[fits - 1] == ' ' || gfx_is_utf8_tail(text[fits]))) {
+        fits--;
+    }
+    if (fits > 0) {
+        snprintf(fitted, capacity, "%.*s%s", (int)fits, text, ELLIPSIS);
+        return;
     }
     if (capacity >= sizeof ELLIPSIS && gfx_text_font_width(font, ELLIPSIS) <= max_width) {
         memcpy(fitted, ELLIPSIS, sizeof ELLIPSIS);

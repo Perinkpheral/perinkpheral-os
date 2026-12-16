@@ -242,10 +242,21 @@ static void start_column(drawing_t *d, int index, int y0, int y1)
     }
 }
 
+/* The byte of the surface's buffer that holds a pixel of the rectangle. Only for the visible
+ * part, which map_draw has cut to the surface's clip: no pixel of it needs clipping. */
+static uint8_t *buffer_byte(const drawing_t *d, int px, int py, uint8_t *bit)
+{
+    int buffer_x = d->g->origin_x + d->view->x + px, buffer_y = d->g->origin_y + d->view->y + py;
+    *bit = gfx_bit_of(buffer_x);
+    return &d->g->bits[buffer_y * d->g->stride + (buffer_x >> 3)];
+}
+
 /* What a pixel is, held in the surface until the band is done: ink for land. */
 static void store_pixel(drawing_t *d, int px, int py, bool is_land)
 {
-    gfx_pixel(d->g, d->view->x + px, d->view->y + py, is_land);
+    uint8_t  bit;
+    uint8_t *byte = buffer_byte(d, px, py, &bit);
+    *byte = is_land ? (uint8_t)(*byte & ~bit) : (uint8_t)(*byte | bit);
 }
 
 /* Answers a cursor's pixel from the row just read, and the pixels after it while their land
@@ -334,7 +345,8 @@ static void read_row(drawing_t *d, int py, uint8_t *row)
 {
     memset(row, 0, (size_t)(d->x1 - d->x0 + 7) / 8);
     for (int px = d->x0; px < d->x1; px++) {
-        if (gfx_get(d->g, d->view->x + px, d->view->y + py)) {
+        uint8_t bit;
+        if ((*buffer_byte(d, px, py, &bit) & bit) == 0) {
             row[(px - d->x0) >> 3] |= (uint8_t)(1 << ((px - d->x0) & 7));
         }
     }
@@ -383,8 +395,13 @@ static void finish(drawing_t *d, int y0, int y1, bool dither)
                     shade = map_relief_shade(row, column, land);
                 }
             }
-            d->g->shade = (uint8_t)display_shade(shade, dither);
-            gfx_pixel(d->g, d->view->x + d->x0 + x, d->view->y + py, shade > 0);
+            /* as gfx_pixel would put it with the surface's shade at the display shade */
+            uint8_t  bit;
+            uint8_t *byte = buffer_byte(d, d->x0 + x, py, &bit);
+            int      buffer_x = d->g->origin_x + d->view->x + d->x0 + x;
+            int      buffer_y = d->g->origin_y + d->view->y + py;
+            bool     inked = shade > 0 && gfx_shade_inks(display_shade(shade, dither), buffer_x, buffer_y);
+            *byte = inked ? (uint8_t)(*byte & ~bit) : (uint8_t)(*byte | bit);
         }
         uint8_t *spare = above;
         above = here;
@@ -404,8 +421,6 @@ void map_draw(gfx_t *g, const map_view_t *view, bool dither, void *scratch)
     if (d.x0 >= d.x1 || y0 >= y1) {
         return;
     }
-    uint8_t colour = g->shade;
-    g->shade = GFX_SHADE_SOLID;
     if (view->projection != MAP_WORLD) {
         map_frame(view, &d.frame);
     }
@@ -415,7 +430,6 @@ void map_draw(gfx_t *g, const map_view_t *view, bool dither, void *scratch)
         draw_band(&d, from, to);
     }
     finish(&d, y0, y1, dither);
-    g->shade = colour;
     if (view->flags & (MAP_LAKES | MAP_RIVERS)) {
         map_draw_water(g, view, display_shade(view->land, dither), display_shade(view->sea, dither), scratch);
     }

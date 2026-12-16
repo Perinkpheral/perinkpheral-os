@@ -35,6 +35,20 @@ typedef struct {
 
 #define GFX_SHADE_SOLID 16
 
+/* Whether a pixel at this place in the buffer is inked at a shade. The 4 x 4 Bayer matrix: at
+ * shade s a pixel is inked where its entry is below s. Indexed by the pixel's place in the
+ * buffer, so that two shaded shapes side by side continue one pattern. */
+static inline bool gfx_shade_inks(int shade, int buffer_x, int buffer_y)
+{
+    static const uint8_t DITHER[4][4] = {
+        { 0, 8, 2, 10 },
+        { 12, 4, 14, 6 },
+        { 3, 11, 1, 9 },
+        { 15, 7, 13, 5 },
+    };
+    return shade >= GFX_SHADE_SOLID || DITHER[buffer_y & 3][buffer_x & 3] < shade;
+}
+
 /* A 1-bit picture is rows of whole bytes, the leftmost pixel in the highest bit. */
 static inline int gfx_row_bytes(int width)
 {

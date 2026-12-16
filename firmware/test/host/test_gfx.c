@@ -6,6 +6,7 @@
 #include "gfx_icon_art.h"
 #include "gfx_icons.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "tinytest.h"
@@ -594,6 +595,119 @@ static void test_text_fit(void)
     CHECK_STR(small, "Saint P");
 }
 
+/* A fill writes bytes at a time; it leaves each pixel as gfx_pixel would, shaded or not, on a
+ * viewport or on the whole buffer, at any edge, and nothing outside the rectangle. */
+static void test_fill_as_pixels(void)
+{
+    enum { BUFFER_W = 40, BUFFER_H = 12 };
+    static uint8_t filled[BUFFER_W / 8 * BUFFER_H], drawn[BUFFER_W / 8 * BUFFER_H];
+    uint32_t       state = 7;
+    for (int turn = 0; turn < 20000; turn++) {
+        state = state * 1103515245u + 12345u;
+        uint32_t random = state >> 4;
+        memset(filled, (int)(random >> 20), sizeof filled);
+        memcpy(drawn, filled, sizeof drawn);
+        gfx_t whole_a, whole_b, view_a, view_b;
+        gfx_init(&whole_a, filled, BUFFER_W, BUFFER_H);
+        gfx_init(&whole_b, drawn, BUFFER_W, BUFFER_H);
+        int view_x = (int)(random % 13) - 3, view_y = (int)(random / 13 % 7) - 2;
+        gfx_viewport(&whole_a, &view_a, view_x, view_y, 30, 9);
+        gfx_viewport(&whole_b, &view_b, view_x, view_y, 30, 9);
+        gfx_t *a = turn % 2 ? &view_a : &whole_a, *b = turn % 2 ? &view_b : &whole_b;
+        a->shade = b->shade = (uint8_t)(random / 91 % (GFX_SHADE_SOLID + 1));
+        bool black = (random >> 11) & 1;
+        state = state * 1103515245u + 12345u;
+        random = state >> 4;
+        int x = (int)(random % 50) - 5, y = (int)(random / 50 % 18) - 3;
+        int w = (int)(random / 900 % 48) - 2, h = (int)(random / 43200 % 16) - 2;
+        gfx_fill(a, x, y, w, h, black);
+        for (int row = y; row < y + h; row++) {
+            for (int column = x; column < x + w; column++) {
+                gfx_pixel(b, column, row, black);
+            }
+        }
+        CHECK(memcmp(filled, drawn, sizeof filled) == 0);
+    }
+}
+
+/* gfx_fit_text searches for its cut; the answer is that of trying every cut from the longest
+ * down, as the dots used to be fitted. */
+static void fit_by_every_cut(const gfx_font_t *font, const char *text, int max_width, char *fitted,
+                             size_t capacity)
+{
+    static const char ELLIPSIS[] = "...";
+    if (capacity == 0) {
+        return;
+    }
+    size_t whole = gfx_text_cut(text, capacity - 1);
+    memcpy(fitted, text, whole);
+    fitted[whole] = '\0';
+    if (gfx_text_font_width(font, fitted) <= max_width) {
+        return;
+    }
+    size_t space = capacity > sizeof ELLIPSIS ? capacity - sizeof ELLIPSIS : 0;
+    for (size_t kept = strlen(text) < space ? strlen(text) : space; kept > 0; kept--) {
+        if (text[kept - 1] == ' ' || gfx_is_utf8_tail(text[kept])) {
+            continue;
+        }
+        snprintf(fitted, capacity, "%.*s%s", (int)kept, text, ELLIPSIS);
+        if (gfx_text_font_width(font, fitted) <= max_width) {
+            return;
+        }
+    }
+    if (capacity >= sizeof ELLIPSIS && gfx_text_font_width(font, ELLIPSIS) <= max_width) {
+        memcpy(fitted, ELLIPSIS, sizeof ELLIPSIS);
+        return;
+    }
+    fitted[0] = '\0';
+}
+
+static void test_text_fit_as_every_cut(void)
+{
+    /* Letters, spaces, Cyrillic, a degree, a currency, spelled and missing signs, broken UTF-8. */
+    static const char *const PIECES[] = { "a",
+                                          "W",
+                                          " ",
+                                          "  ",
+                                          "\xD0\x9C",
+                                          "\xD0\xB6",
+                                          "\xC3\xA9",
+                                          "\xC2\xB0",
+                                          "\xE2\x82\xAC",
+                                          "1",
+                                          "\xE2\x80\x94",
+                                          "\xF0\x9F\x98\x80",
+                                          "\xC3",
+                                          "\x80",
+                                          "\xFF",
+                                          "Saint",
+                                          "...",
+                                          "\xE6\x97\xA5" };
+    enum { PIECE_COUNT = sizeof PIECES / sizeof PIECES[0] };
+    uint32_t state = 11;
+    for (int turn = 0; turn < 20000; turn++) {
+        char text[128] = "";
+        state = state * 1103515245u + 12345u;
+        uint32_t random = state >> 4;
+        for (int piece = 0; piece < (int)(random % 12); piece++) {
+            state = state * 1103515245u + 12345u;
+            strcat(text, PIECES[(state >> 8) % PIECE_COUNT]);
+        }
+        gfx_font_use(random / 12 % 2 ? GFX_FAMILY_JERSEY : GFX_FAMILY_DEPARTURE_MONO);
+        const gfx_font_t *font = gfx_font((gfx_font_id_t)(random / 24 % GFX_FONT_COUNT));
+        size_t            capacity = random / 144 % 48;
+        int               max_width = (int)(random / 6912 % 300) - 4;
+        char              searched[48], tried[48];
+        memset(searched, '#', sizeof searched);
+        memset(tried, '#', sizeof tried);
+        gfx_fit_text(font, text, max_width, searched, capacity);
+        fit_by_every_cut(font, text, max_width, tried, capacity);
+        /* past the terminator the buffer holds what the tries left: only the text counts */
+        CHECK(capacity == 0 ? searched[0] == '#' && tried[0] == '#' : strcmp(searched, tried) == 0);
+    }
+    gfx_font_use(GFX_FAMILY_DEPARTURE_MONO);
+}
+
 static void test_digits_in_columns(void)
 {
     gfx_font_use(GFX_FAMILY_JERSEY);
@@ -715,8 +829,10 @@ int main(void)
     test_text_cut();
     test_glyph_pack();
     test_text_fit();
+    test_text_fit_as_every_cut();
     test_clear_and_pixel();
     test_fill_frame();
+    test_fill_as_pixels();
     test_viewport();
     test_line();
     test_text_square();
