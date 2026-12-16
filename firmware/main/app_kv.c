@@ -61,12 +61,16 @@ static bool erase_namespace(const char *namespace)
 static bool find_namespace(bool (*is_wanted)(const char *namespace), char found[NVS_NS_NAME_MAX_SIZE])
 {
     bool           is_found = false;
+    char           asked[NVS_NS_NAME_MAX_SIZE] = "";
     nvs_iterator_t entry = NULL;
     esp_err_t      err = nvs_entry_find(PARTITION, NULL, NVS_TYPE_BLOB, &entry);
     while (err == ESP_OK && !is_found) {
         nvs_entry_info_t info;
         nvs_entry_info(entry, &info);
-        if (is_wanted(info.namespace_name)) {
+        /* A namespace's values mostly follow one another: its answer is the same for each. */
+        bool is_asked = strcmp(asked, info.namespace_name) == 0;
+        strlcpy(asked, info.namespace_name, sizeof asked);
+        if (!is_asked && is_wanted(info.namespace_name)) {
             strlcpy(found, info.namespace_name, NVS_NS_NAME_MAX_SIZE);
             is_found = true;
         }
@@ -101,16 +105,21 @@ static bool is_orphaned(const char *namespace)
 int app_kv_orphaned(char names[][APP_NAME_MAX + 1], int capacity)
 {
     int            count = 0;
+    char           asked[NVS_NS_NAME_MAX_SIZE] = "";
     nvs_iterator_t entry = NULL;
     esp_err_t      err = nvs_entry_find(PARTITION, NULL, NVS_TYPE_BLOB, &entry);
     while (err == ESP_OK && count < capacity) {
         nvs_entry_info_t info;
         nvs_entry_info(entry, &info);
         const char *name = info.namespace_name + sizeof NAMESPACE_PREFIX - 1;
-        bool        is_new = is_orphaned(info.namespace_name) && strlen(name) <= APP_NAME_MAX;
+        /* Each value would stat the application's folder again: a namespace is asked once while
+         * its values follow one another, and a name already listed is not asked. */
+        bool is_new = strcmp(asked, info.namespace_name) != 0 && strlen(name) <= APP_NAME_MAX;
+        strlcpy(asked, info.namespace_name, sizeof asked);
         for (int i = 0; i < count && is_new; i++) {
             is_new = strcmp(names[i], name) != 0;
         }
+        is_new = is_new && is_orphaned(info.namespace_name);
         if (is_new) {
             strlcpy(names[count++], name, APP_NAME_MAX + 1);
         }

@@ -189,6 +189,23 @@ HOST_FUNCTION(gfx_draw_line)
     m3ApiReturn(HOST_OK);
 }
 
+/* A row of a 1-bit bitmap, the leftmost pixel in the highest bit: a run of set bits is one
+ * rectangle, inked as gfx_pixel would ink each of its pixels. */
+static void draw_bitmap_row(gfx_t *surface, int32_t x, int32_t y, const uint8_t *bits, int32_t width)
+{
+    for (int32_t column = 0; column < width;) {
+        if ((bits[column / 8] & gfx_bit_of(column)) == 0) {
+            column++;
+            continue;
+        }
+        int32_t start = column;
+        while (column < width && (bits[column / 8] & gfx_bit_of(column)) != 0) {
+            column++;
+        }
+        gfx_fill(surface, x + start, y, column - start, 1, true);
+    }
+}
+
 HOST_FUNCTION(gfx_draw_bitmap)
 {
     m3ApiReturnType(int32_t);
@@ -213,12 +230,7 @@ HOST_FUNCTION(gfx_draw_bitmap)
         m3ApiReturn(HOST_ERR_ARGUMENT);
     }
     for (int32_t row = 0; row < height; row++) {
-        for (int32_t column = 0; column < width; column++) {
-            bool is_set = (bits[row * bytes_per_row + column / 8] & gfx_bit_of(column)) != 0;
-            if (is_set) {
-                gfx_pixel(app->surface, x + column, y + row, true);
-            }
-        }
+        draw_bitmap_row(app->surface, x, y + row, bits + row * bytes_per_row, width);
     }
     m3ApiReturn(HOST_OK);
 }
@@ -387,12 +399,7 @@ HOST_FUNCTION(gfx_draw_bitmap_file)
             m3ApiReturn(HOST_ERR_NOT_FOUND);
         }
         for (int32_t chunk_row = 0; chunk_row < row_count; chunk_row++) {
-            const uint8_t *bits = rows + chunk_row * bytes_per_row;
-            for (int32_t column = 0; column < width; column++) {
-                if ((bits[column / 8] & gfx_bit_of(column)) != 0) {
-                    gfx_pixel(app->surface, x + column, y + row + chunk_row, true);
-                }
-            }
+            draw_bitmap_row(app->surface, x, y + row + chunk_row, rows + chunk_row * bytes_per_row, width);
         }
     }
     m3ApiReturn(HOST_OK);
