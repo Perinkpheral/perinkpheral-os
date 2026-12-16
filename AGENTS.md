@@ -348,6 +348,11 @@ the adaptations in `hardware/README.md`. Measured constraints:
 - **Every BUSY wait is bounded**: init 1 s, full 4 s, partial 3 s. A timed-out refresh
   resets and sleeps the controller. After deep sleep (`0x10`) BUSY stays high; the next
   show starts with a hardware reset.
+- **Reset and sleep waits** (`CONFIG_EPD_QUIET_GAP=y` in main): the reset pulse comes
+  at least 200 ms after the controller last worked and 10 ms after RST went high, BUSY
+  is read 10 ms after it, nothing is waited after the sleep command. Recovery keeps
+  Waveshare's 100 ms waits. If BUSY timeouts or a grey image appear, build with
+  `CONFIG_EPD_QUIET_GAP=n` (`docs/decisions/0019-panel-waits.md`).
 - Block CS hung BUSY on the bench in 2026-11 and works since 2026-12-15
   (`docs/decisions/0016-panel-spi-dma.md`). If the grey image or BUSY timeouts return,
   build with `CONFIG_EPD_SPI_DMA=n`.

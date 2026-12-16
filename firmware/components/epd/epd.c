@@ -10,6 +10,7 @@
 #include "esp_pm.h"
 #include "esp_rom_gpio.h"
 #include "esp_rom_sys.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal/gpio_ll.h"
@@ -82,6 +83,11 @@ static bool s_is_awake;
 #define EPD_SPI_DMA 1
 #else
 #define EPD_SPI_DMA 0
+#endif
+#ifdef CONFIG_EPD_QUIET_GAP
+#define EPD_QUIET_GAP 1
+#else
+#define EPD_QUIET_GAP 0
 #endif
 
 #define EMPTY_INSTRUCTION() __asm__ __volatile__("nop")
@@ -260,6 +266,14 @@ static void data(uint8_t v)
     tx(&v, 1);
 }
 
+/* When the controller last worked: the end of a BUSY wait or the deep sleep command. The next
+ * reset pulse comes at least WAVESHARE_GAP_US later, the time Waveshare's code leaves between the
+ * end of a refresh and its next reset (100 ms after the sleep command, 100 ms before the pulse):
+ * the panel voltages may still be discharging after a refresh (SSD1683 datasheet, EOPT note).
+ * Set at start, as nothing is known of the controller then. docs/decisions/0019-panel-waits.md. */
+#define WAVESHARE_GAP_US 200000
+static int64_t s_worked_at_us;
+
 /* BUSY is high while the controller works and stays high for good in deep sleep, so every wait
  * is bounded. */
 static bool wait_busy(const char *what, int timeout_ms)
@@ -273,9 +287,11 @@ static bool wait_busy(const char *what, int timeout_ms)
         ms += 10;
         if (ms > timeout_ms) {
             ESP_LOGW(TAG, "%s: BUSY still high after %d ms", what, timeout_ms);
+            s_worked_at_us = esp_timer_get_time();
             return false;
         }
     }
+    s_worked_at_us = esp_timer_get_time();
     ESP_LOGD(TAG, "%s: busy %d ms", what, ms);
     return true;
 }
@@ -284,19 +300,37 @@ static bool wait_busy(const char *what, int timeout_ms)
  * circuit takes a longer one as "power off" and the panel then does not answer. A scheduler
  * delay is at least the requested time (20 ms while the flash is being erased), so this one is
  * counted with nothing else running. */
-#define RESET_LOW_US 2000
+#define RESET_LOW_US             2000
+/* Waveshare's waits around the pulse. */
+#define WAVESHARE_HIGH_BEFORE_MS 100
+#define WAVESHARE_HIGH_AFTER_MS  100
+/* CONFIG_EPD_QUIET_GAP: RST high at least this long before the pulse, so that the module's
+ * circuit powers the controller first (GxEPD2: "at least delay(2)", it waits 10), and this long
+ * after it before BUSY is read (the datasheet's power-on wait; BUSY then says when the controller
+ * is ready). */
+#define QUIET_HIGH_BEFORE_MS     10
+#define QUIET_HIGH_AFTER_MS      10
+
+/* Milliseconds to wait before the reset pulse: at least QUIET_HIGH_BEFORE_MS, and until
+ * WAVESHARE_GAP_US have passed since the controller last worked. */
+static int quiet_wait_ms(void)
+{
+    int64_t left_us = s_worked_at_us + WAVESHARE_GAP_US - esp_timer_get_time();
+    int     left_ms = left_us > 0 ? (int)((left_us + 999) / 1000) : 0;
+    return left_ms > QUIET_HIGH_BEFORE_MS ? left_ms : QUIET_HIGH_BEFORE_MS;
+}
 
 static void hw_reset(void)
 {
     static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
     gpio_set_level(s_cfg.rst_gpio, 1);
-    vTaskDelay(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(EPD_QUIET_GAP ? quiet_wait_ms() : WAVESHARE_HIGH_BEFORE_MS));
     portENTER_CRITICAL(&lock);
     set_pin(s_cfg.rst_gpio, 0);
     esp_rom_delay_us(RESET_LOW_US);
     set_pin(s_cfg.rst_gpio, 1);
     portEXIT_CRITICAL(&lock);
-    vTaskDelay(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(EPD_QUIET_GAP ? QUIET_HIGH_AFTER_MS : WAVESHARE_HIGH_AFTER_MS));
     wait_busy("hw reset", BUSY_INIT_MS);
 }
 
@@ -364,11 +398,19 @@ static void stay_up(void)
     }
 }
 
+/* Waveshare's wait after the sleep command. */
+#define WAVESHARE_SLEEP_MS 100
+
 static void deep_sleep(void)
 {
     cmd(CMD_DEEP_SLEEP);
     data(SLEEP_KEEPING_RAM);
-    vTaskDelay(pdMS_TO_TICKS(100));
+    /* The datasheet asks for no wait after the command; Waveshare's 100 ms are kept by the gap
+     * before the next reset pulse instead (quiet_wait_ms()). */
+    s_worked_at_us = esp_timer_get_time();
+    if (!EPD_QUIET_GAP) {
+        vTaskDelay(pdMS_TO_TICKS(WAVESHARE_SLEEP_MS));
+    }
     s_is_awake = false;
     lines_release();
     if (s_stays_up) {
@@ -383,6 +425,8 @@ static esp_err_t finish(const char *what, int timeout_ms, bool stays_awake)
         /* The controller got part of a sequence: it is reset and sent to sleep, and the caller
          * learns that the panel content is unknown. */
         esp_err_t err = s_tx_err;
+        /* The activation may have gone through: the gap is counted from now. */
+        s_worked_at_us = esp_timer_get_time();
         hw_reset();
         deep_sleep();
         return err;
@@ -411,6 +455,7 @@ void epd_sleep(void)
 esp_err_t epd_init(const epd_config_t *cfg)
 {
     s_cfg = *cfg;
+    s_worked_at_us = esp_timer_get_time();
 
     /* SPI2 first: the GPIO set-up below then takes the lines back to the GPIO registers, where
      * they stay until the first show. */
