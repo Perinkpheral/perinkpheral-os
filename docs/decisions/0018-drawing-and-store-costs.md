@@ -16,6 +16,11 @@ A review of the firmware for work that costs more than its result found four pla
   census walks `nvs_entry_find` over the `appkv` partition: ESP-IDF v5.5.5
   (`Storage::nextEntry`, `Page::findItem` without a key) reads every entry of every page
   from flash, about 1,700 entries in 56 KiB.
+- `gfx_draw_bitmap()` and `gfx_draw_bitmap_file()` set each pixel through `gfx_pixel`.
+  Donut and Life hand over a whole screen this way on every draw.
+- A kit cell's picture scaled down to its row was drawn a pixel at a time.
+- Finding the values of removed applications called `stat()` on the application's folder
+  once for every value in the partition, not once for every namespace.
 - The map service was not measured beyond the coastal pass of `bench_map`.
 
 ## Decision
@@ -36,6 +41,11 @@ A review of the firmware for work that costs more than its result found four pla
    total stays within the limit. A new value, or one that grows, is counted as before.
 6. The map writes and reads its pixels in the surface's bytes, not through
    `gfx_pixel` and `gfx_get`.
+7. Bitmaps of applications, from memory or a file, and a kit cell's scaled picture are
+   drawn as one rectangle per run of inked pixels in a row.
+8. The search for values of removed applications asks about a namespace once while its
+   values follow one another, and not at all for a name already listed.
+9. Line breaking in the kit measures a line once per word, not twice.
 
 ESP-IDF already skips the flash write of a value equal to the stored one
 (`Storage::writeItem`, `cmpMultiPageBlob`, `cmpItem`). No change is needed for that.
@@ -51,6 +61,8 @@ All pictures are the same bytes as before:
   frames, text in both families and every size, viewports, shades) and 200,000 fits,
   hashed: equal. A changed dither comparison or space rule changes the hash.
 - `bench_map` pictures of its six views: equal.
+- A kit cell's scaled picture drawn by runs against the previous loop: 50,000 random
+  pictures, sizes and shades, equal.
 - Simulator: firmware 47 pictures, examples 2, perinkpheral-apps 947: 0 failed.
   `app-check` of perinkpheral-apps: 300 checks, 0 failed.
 

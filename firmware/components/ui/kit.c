@@ -55,10 +55,11 @@ static int line_of(const gfx_font_t *font, const char *text, int width, int *nex
             line[i] = text[i];
         }
         line[end] = '\0';
-        if (gfx_text_font_width(font, line) > width && fits > 0) {
+        bool is_over = gfx_text_font_width(font, line) > width;
+        if (is_over && fits > 0) {
             break;
         }
-        if (gfx_text_font_width(font, line) > width) {
+        if (is_over) {
             int boundary = end;
             while (boundary > 0) {
                 boundary--;
@@ -711,13 +712,23 @@ void kit_cell(gfx_t *g, const kit_cell_t *cell)
             int            stride = gfx_row_bytes(width);
             const uint8_t *bits = cell->picture + GFX_PICTURE_HEADER;
             for (int row = 0; row < target_height; row++) {
-                for (int column = 0; column < target_width; column++) {
+                const uint8_t *source = bits + row * height / target_height * stride;
+                /* A run of inked pixels in a row is one rectangle. */
+                for (int column = 0; column < target_width;) {
                     int source_x = column * width / target_width;
-                    int source_y = row * height / target_height;
-                    if ((bits[source_y * stride + source_x / 8] & gfx_bit_of(source_x)) != 0) {
-                        gfx_pixel(g, row_left + (side - target_width) / 2 + column,
-                                  middle - target_height / 2 + row, true);
+                    if ((source[source_x / 8] & gfx_bit_of(source_x)) == 0) {
+                        column++;
+                        continue;
                     }
+                    int start = column;
+                    for (; column < target_width; column++) {
+                        source_x = column * width / target_width;
+                        if ((source[source_x / 8] & gfx_bit_of(source_x)) == 0) {
+                            break;
+                        }
+                    }
+                    gfx_fill(g, row_left + (side - target_width) / 2 + start,
+                             middle - target_height / 2 + row, column - start, 1, true);
                 }
             }
         }
