@@ -7,8 +7,10 @@
  * order, not the screen's: a band of 32 screen rows at a time, a cursor walks each column of
  * it in the direction its land rows grow, and each block of land is decoded once a band while
  * the cursors waiting on its rows are answered. A column whose latitude turns - one near a
- * pole - gets two cursors. What a pixel is (land or sea) is kept in the surface itself until
- * the map is done; the coastline and the shades are then put on row by row.
+ * pole - gets two cursors. On the world map a pixel's land row follows its screen row alone, so
+ * a row of pixels is read across one land row instead. What a pixel is (land or sea) is kept in
+ * the surface itself until the map is done; the coastline and the shades are then put on row by
+ * row, a byte of the surface at a time.
  *
  * Projection: an azimuthal pixel's land cell is computed exactly every 8 pixels and in between
  * interpolated, except in a square of the grid whose centre interpolation would put more than
@@ -66,6 +68,7 @@ typedef struct {
     int               x0, x1;   /* the visible columns of the rectangle */
     int               band_top; /* rows from the rectangle's top */
     int               grid_x0, grid_y0;
+    int64_t           allowed; /* how far an interpolated centre may be off, in cells << FRACTION */
     /* The world's cells a pixel, CELLS_ACROSS / 2 / w and CELLS_ACROSS / 4 / h, as whole + part / size */
     int32_t col_whole, col_part, row_whole, row_part;
 } drawing_t;
@@ -123,8 +126,7 @@ static void prepare_grid(drawing_t *d, int y1)
             off_column = off_column < 0 ? -off_column : off_column;
             /* a column is narrower by the cosine of its latitude */
             off_column = (off_column * map_row_cosine(row)) >> 30;
-            int64_t allowed = ((int64_t)d->view->m_per_px << FRACTION) / (TOLERANCE * CELL_M);
-            s->exact[gy][gx] = off_row > allowed || off_column > allowed;
+            s->exact[gy][gx] = off_row > d->allowed || off_column > d->allowed;
         }
     }
 }
@@ -305,13 +307,60 @@ static void walk(drawing_t *d, int index, int block, int read, int *pending)
     }
 }
 
+/* The world's band. A pixel's land row there follows its screen row alone and its column its
+ * screen column alone, both growing, so each row of pixels is one land row read across: the
+ * same answers as the cursors', without a search a pixel. */
+static void draw_world_band(drawing_t *d, int y0, int y1)
+{
+    scratch_t *s = d->s;
+    int        width = d->x1 - d->x0;
+    uint16_t  *columns = (uint16_t *)s->cursors; /* the land column of each visible pixel */
+    _Static_assert(sizeof s->cursors >= MAP_WIDTH_MAX * sizeof(uint16_t), "a land column a pixel");
+    for (int x = 0; x < width; x++) {
+        int row, column;
+        cell_at(d, d->x0 + x, y0, &row, &column);
+        columns[x] = (uint16_t)column;
+    }
+    int read = -1, block = -1;
+    for (int py = y0; py < y1; py++) {
+        int row = row_at(d, d->x0, py);
+        if (row / MAP_LAND_BLOCK_ROWS != block) {
+            block = row / MAP_LAND_BLOCK_ROWS;
+            map_land_start(&s->land, block);
+            read = block * MAP_LAND_BLOCK_ROWS - 1;
+        }
+        while (read < row && map_land_next(&s->land)) {
+            read++;
+        }
+        int             count;
+        const uint16_t *land = map_land_row(&s->land, &count);
+        uint8_t         mask;
+        uint8_t        *byte = buffer_byte(d, d->x0, py, &mask);
+        int             passed = 0; /* transitions at or before the column: land when odd */
+        for (int x = 0; x < width; x++) {
+            MAP_TALLY(pixels);
+            while (passed < count && land[passed] <= columns[x]) {
+                passed++;
+            }
+            *byte = (passed & 1) ? (uint8_t)(*byte & ~mask) : (uint8_t)(*byte | mask);
+            mask >>= 1;
+            if (mask == 0) {
+                mask = 0x80;
+                byte++;
+            }
+        }
+    }
+}
+
 static void draw_band(drawing_t *d, int y0, int y1)
 {
     scratch_t *s = d->s;
     int        columns = d->x1 - d->x0;
-    if (d->view->projection != MAP_WORLD) {
-        prepare_grid(d, y1);
+    if (d->view->projection == MAP_WORLD) {
+        draw_world_band(d, y0, y1);
+        return;
     }
+    prepare_grid(d, y1);
     memset(s->block_head, 0xFF, sizeof s->block_head);
     for (int index = 0; index < columns; index++) {
         start_column(d, index, y0, y1);
@@ -344,39 +393,49 @@ static void draw_band(drawing_t *d, int y0, int y1)
     }
 }
 
-static bool bit(const uint8_t *row, int x)
-{
-    return (row[x >> 3] >> (x & 7)) & 1;
-}
-
-/* The land of a row of the rectangle as the bands left it, a bit a pixel. */
-static void read_row(drawing_t *d, int py, uint8_t *row)
-{
-    memset(row, 0, (size_t)(d->x1 - d->x0 + 7) / 8);
-    for (int px = d->x0; px < d->x1; px++) {
-        uint8_t bit;
-        if ((*buffer_byte(d, px, py, &bit) & bit) == 0) {
-            row[(px - d->x0) >> 3] |= (uint8_t)(1 << ((px - d->x0) & 7));
-        }
-    }
-}
-
 static int display_shade(int shade, bool dither)
 {
     return dither ? shade : shade < GFX_SHADE_SOLID / 2 ? 0 : GFX_SHADE_SOLID;
 }
 
-/* Shades and the coastline. Past the visible part a neighbour is taken to be the pixel itself,
- * so a coast is not drawn along the map's edges. */
+/* The pixels of a byte of the buffer that a shade inks on a row, as gfx_pixel would put them: the
+ * dither repeats every four columns, so every byte of the row is the same. */
+static uint8_t shade_byte(int shade, bool dither, int buffer_y)
+{
+    int     shown = display_shade(shade, dither);
+    uint8_t inked = 0;
+    for (int k = 0; k < 8 && shade > 0; k++) {
+        inked |= gfx_shade_inks(shown, k, buffer_y) ? (uint8_t)(0x80 >> k) : 0;
+    }
+    return inked;
+}
+
+/* The land of a row of the rectangle as the bands left it, in the buffer's bytes: a bit set for
+ * land, and for every pixel of those bytes outside the rectangle's visible part. */
+static void read_row(const drawing_t *d, int py, int first, int bytes, const uint8_t *visible, uint8_t *row)
+{
+    const uint8_t *from = &d->g->bits[(d->g->origin_y + d->view->y + py) * d->g->stride + first];
+    for (int i = 0; i < bytes; i++) {
+        row[i] = (uint8_t)(~from[i] | ~visible[i]);
+    }
+}
+
+/* Shades and the coastline, eight pixels at a time. Past the visible part a neighbour is taken
+ * to be the pixel itself, so a coast is not drawn along the map's edges. */
 static void finish(drawing_t *d, int y0, int y1, bool dither)
 {
-    int       width = d->x1 - d->x0, bytes = (width + 7) / 8;
+    int       buffer_x0 = d->g->origin_x + d->view->x + d->x0, buffer_x1 = buffer_x0 + d->x1 - d->x0;
+    int       first = buffer_x0 >> 3, bytes = ((buffer_x1 - 1) >> 3) - first + 1;
     uint8_t  *rows = (uint8_t *)d->s->cursors;
-    uint8_t  *above = rows, *here = rows + bytes, *below = rows + 2 * bytes;
+    uint8_t  *visible = rows, *above = rows + bytes, *here = rows + 2 * bytes, *below = rows + 3 * bytes;
     bool      coast = (d->view->flags & MAP_COASTLINE) != 0;
     bool      relief = (d->view->flags & MAP_RELIEF) != 0;
     const int land = d->view->land, sea = d->view->sea;
-    read_row(d, y0, here);
+    _Static_assert(sizeof d->s->cursors >= 4 * (MAP_WIDTH_MAX / 8 + 2), "four rows of bytes");
+    memset(visible, 0xFF, (size_t)bytes);
+    visible[0] &= (uint8_t)(0xFF >> (buffer_x0 & 7));
+    visible[bytes - 1] &= (uint8_t)(0xFF << (7 - ((buffer_x1 - 1) & 7)));
+    read_row(d, y0, first, bytes, visible, here);
     memcpy(above, here, (size_t)bytes);
     for (int py = y0; py < y1; py++) {
         if (relief && d->view->projection != MAP_WORLD && (py == y0 || py % BAND == 0)) {
@@ -385,32 +444,37 @@ static void finish(drawing_t *d, int y0, int y1, bool dither)
             prepare_grid(d, end < y1 ? end : y1);
         }
         if (py + 1 < y1) {
-            read_row(d, py + 1, below);
+            read_row(d, py + 1, first, bytes, visible, below);
         } else {
             memcpy(below, here, (size_t)bytes);
         }
-        for (int x = 0; x < width; x++) {
-            bool is_land = bit(here, x);
-            int  shade = sea;
-            if (is_land) {
-                bool is_coast = coast && (!bit(above, x) || !bit(below, x) || (x > 0 && !bit(here, x - 1)) ||
-                                          (x + 1 < width && !bit(here, x + 1)));
-                shade = land;
-                if (is_coast) {
-                    shade = GFX_SHADE_SOLID;
-                } else if (relief) {
+        int      buffer_y = d->g->origin_y + d->view->y + py;
+        uint8_t  land_ink = shade_byte(land, dither, buffer_y), sea_ink = shade_byte(sea, dither, buffer_y);
+        uint8_t *out = &d->g->bits[buffer_y * d->g->stride + first];
+        for (int i = 0; i < bytes; i++) {
+            uint8_t is_land = here[i] & visible[i];
+            uint8_t west = (uint8_t)(here[i] >> 1 | (i > 0 ? here[i - 1] << 7 : 0x80));
+            uint8_t east = (uint8_t)(here[i] << 1 | (i + 1 < bytes ? here[i + 1] >> 7 : 1));
+            uint8_t is_coast = coast ? (uint8_t)(is_land & ~(above[i] & below[i] & west & east)) : 0;
+            uint8_t inland = is_land & (uint8_t)~is_coast;
+            uint8_t inked = (uint8_t)(is_coast | (visible[i] & ~is_land & sea_ink));
+            if (!relief) {
+                inked |= inland & land_ink;
+            } else {
+                for (int k = 0; k < 8; k++) {
+                    if (!(inland & (0x80 >> k))) {
+                        continue;
+                    }
                     int32_t row, column;
-                    cell_position(d, d->x0 + x, py, &row, &column);
-                    shade = map_relief_shade(row, column, land);
+                    int     buffer_x = (first + i) * 8 + k;
+                    cell_position(d, buffer_x - d->g->origin_x - d->view->x, py, &row, &column);
+                    int shade = map_relief_shade(row, column, land);
+                    if (shade > 0 && gfx_shade_inks(display_shade(shade, dither), buffer_x, buffer_y)) {
+                        inked |= (uint8_t)(0x80 >> k);
+                    }
                 }
             }
-            /* as gfx_pixel would put it with the surface's shade at the display shade */
-            uint8_t  bit;
-            uint8_t *byte = buffer_byte(d, d->x0 + x, py, &bit);
-            int      buffer_x = d->g->origin_x + d->view->x + d->x0 + x;
-            int      buffer_y = d->g->origin_y + d->view->y + py;
-            bool     inked = shade > 0 && gfx_shade_inks(display_shade(shade, dither), buffer_x, buffer_y);
-            *byte = inked ? (uint8_t)(*byte & ~bit) : (uint8_t)(*byte | bit);
+            out[i] = (uint8_t)((out[i] & ~visible[i]) | (~inked & visible[i]));
         }
         uint8_t *spare = above;
         above = here;
@@ -432,6 +496,7 @@ void map_draw(gfx_t *g, const map_view_t *view, bool dither, void *scratch)
     }
     if (view->projection != MAP_WORLD) {
         map_frame(view, &d.frame);
+        d.allowed = ((int64_t)view->m_per_px << FRACTION) / (TOLERANCE * CELL_M);
     } else {
         d.col_whole = CELLS_ACROSS / 2 / view->w;
         d.col_part = CELLS_ACROSS / 2 % view->w;
