@@ -27,8 +27,9 @@ target_compile_definitions(${COMPONENT_LIB} PUBLIC
 target_compile_options(${COMPONENT_LIB} PUBLIC
     "SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/m3_limits.h")
 
-# Built for size like the rest of the firmware. Measured on the device with
-# a loop of arithmetic, memory and calls: -O2 was 7 % faster (359 ms
-# against 385 ms) and 12.7 KB larger, and flash is what runs out first.
+# Built for speed, unlike most of the firmware: every operation of every
+# application passes through it. Measured on the device: donut.c's frame took
+# 132 ms against 142 ms at -Os; the main image is 12.8 KB larger, recovery
+# does not carry the interpreter (docs/decisions/0020-speed-built-drawing-and-interpreter.md).
 # The warnings are upstream's.
-target_compile_options(${COMPONENT_LIB} PRIVATE -Os -w)
+target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -w)

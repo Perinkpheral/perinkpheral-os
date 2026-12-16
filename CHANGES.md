@@ -4,6 +4,10 @@ Firmware release notes, newest first. Each successful push to `main` publishes a
 CI uses the matching version section for its notes; otherwise it lists commits since
 the previous release. Notes appear on GitHub, in the flasher and on the device's page.
 
+## 0.4.4
+
+- Drawing, the map and the interpreter of applications are compiled for speed instead of size: a frame with a detailed map takes about 0.61 s of the processor instead of 0.73 s, and applications' code runs about 6 % faster. The firmware is 16 KB larger; pictures are unchanged.
+
 ## 0.4.3
 
 - Rectangles, text, maps and applications' bitmaps are drawn a byte at a time instead of a pixel at a time: a full-screen fill takes about a hundredth of its former time, large text about an eighth. Fitting a long line with dots is about eight times faster. Pictures are unchanged.

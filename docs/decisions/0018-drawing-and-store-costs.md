@@ -132,9 +132,17 @@ cursor.
   reports its own errors.
 - Host tests: `test_gfx`, `test_app_kv`.
 
+## Update 2026-12-16: the map's time on the device
+
+A frame of the ISS application with its map took 724-730 ms of `app_on_draw()` on the
+device, all at `-Os`; with `gfx` and `map` built with `-O2`, 606-622 ms
+([0020](0020-speed-built-drawing-and-interpreter.md)). Neither the decoding nor the water's
+projection was measured apart.
+
 ## Reopen when
 
 - The map's time is measured on the device: decide then whether its decoding or the
-  water's projection is worth memory or a change of pixels.
+  water's projection is worth memory or a change of pixels. Measured as a whole on
+  2026-12-16 (above); its parts are not.
 - A limit of the contract is lowered, or a value is written into an application's
   namespace without the check: then a value that does not grow may exceed it.
