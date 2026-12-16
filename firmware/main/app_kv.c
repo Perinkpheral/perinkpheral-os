@@ -261,23 +261,28 @@ static int32_t write_value(const char *app_name, const char *key, const void *va
         *storage_error = err;
         return HOST_ERR_FAILED;
     }
-    size_t used = 0;
-    if (value_length > 0 || keep_empty) {
+    bool keeps = value_length > 0 || keep_empty;
+    /* Every value an application keeps passed the check below, so what it keeps is within its
+     * limit, and a value no larger than the one it replaces keeps it there. The census reads
+     * every entry of the partition from flash: it is left for a value that is new or grows. */
+    size_t replaced = 0;
+    bool   grows = keeps && (nvs_get_blob(store, key, NULL, &replaced) != ESP_OK ||
+                             app_space_kv_bytes((size_t)value_length) > app_space_kv_bytes(replaced));
+    if (grows) {
+        size_t used = 0;
         err = stored_bytes(store, app_name, key, &used);
         if (err != ESP_OK) {
             nvs_close(store);
             *storage_error = err;
             return HOST_ERR_FAILED;
         }
+        if (used + app_space_kv_bytes((size_t)value_length) > HOST_KV_TOTAL_MAX) {
+            nvs_close(store);
+            ESP_LOGW(TAG, "%s: \"%s\" is over what an application may keep", app_name, key);
+            return HOST_ERR_NO_SPACE;
+        }
     }
-    if ((value_length > 0 || keep_empty) &&
-        used + app_space_kv_bytes((size_t)value_length) > HOST_KV_TOTAL_MAX) {
-        nvs_close(store);
-        ESP_LOGW(TAG, "%s: \"%s\" is over what an application may keep", app_name, key);
-        return HOST_ERR_NO_SPACE;
-    }
-    err = value_length > 0 || keep_empty ? nvs_set_blob(store, key, value, (size_t)value_length)
-                                         : nvs_erase_key(store, key);
+    err = keeps ? nvs_set_blob(store, key, value, (size_t)value_length) : nvs_erase_key(store, key);
     if (err == ESP_ERR_NVS_NOT_FOUND && value_length == 0) {
         err = ESP_OK; /* removing what is not there is done already */
     }

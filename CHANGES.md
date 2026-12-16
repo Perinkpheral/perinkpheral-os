@@ -4,6 +4,11 @@ Firmware release notes, newest first. Each successful push to `main` publishes a
 CI uses the matching version section for its notes; otherwise it lists commits since
 the previous release. Notes appear on GitHub, in the flasher and on the device's page.
 
+## 0.4.3
+
+- Rectangles, text and maps are drawn a byte at a time instead of a pixel at a time: a full-screen fill takes about a hundredth of its former time, large text about an eighth. Fitting a long line with dots is about eight times faster. Pictures are unchanged.
+- An application that saves a value no larger than the one it replaces no longer makes the device read its whole storage partition first.
+
 ## 0.4.2
 
 - The panel receives its frames over SPI with DMA: a frame takes 12 ms instead of 0.12-0.24 s, and the processor is free for the network, the application and the buttons during a refresh. Recovery keeps the previous driver.

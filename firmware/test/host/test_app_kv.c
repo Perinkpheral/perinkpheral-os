@@ -20,7 +20,7 @@ typedef enum {
 } failure_t;
 static failure_t   failure;
 static int         durable[2], pending[2];
-static int         open_handles, iterators;
+static int         open_handles, iterators, censuses;
 static const char *keys[] = { "first", "second" };
 struct nvs_opaque_iterator_t {
     int key;
@@ -103,6 +103,7 @@ esp_err_t nvs_entry_find(const char *partition, const char *name, nvs_type_t typ
 {
     (void)type;
     CHECK_STR(partition, "appkv");
+    censuses++;
     if (name != NULL && failure == FAIL_FIND) {
         return ESP_FAIL;
     }
@@ -199,11 +200,21 @@ int main(void)
     app_kv_erase("clock");
     CHECK(durable[0] == 0 && durable[1] == 0);
     CHECK(open_handles == 0 && iterators == 0);
-    /* Quota enumeration and size failures must not permit any mutation. */
+    /* A value that replaces one no larger needs no census of the partition; a new one does. */
+    memset(durable, 0, sizeof durable);
+    durable[1] = 22;
+    censuses = 0;
+    CHECK(app_kv_set("clock", "first", &value, sizeof value) == HOST_OK && censuses == 1);
+    value = 45;
+    CHECK(app_kv_set("clock", "first", &value, sizeof value) == HOST_OK && censuses == 1);
+    CHECK(durable[0] == 45 && durable[1] == 22);
+    CHECK(app_kv_set("clock", "first", NULL, 0) == HOST_OK && censuses == 1 && durable[0] == 0);
+    CHECK(open_handles == 0 && iterators == 0);
+    /* Quota enumeration and size failures must not permit any mutation: a new value is counted
+     * against what the others keep. */
     const failure_t census_failures[] = { FAIL_FIND, FAIL_NEXT, FAIL_INFO, FAIL_GET, FAIL_CENSUS_MISSING };
     for (size_t index = 0; index < sizeof census_failures / sizeof census_failures[0]; index++) {
         memset(durable, 0, sizeof durable);
-        durable[0] = 11;
         durable[1] = 22;
         failure = census_failures[index];
         nvs_handle_t store;
@@ -213,7 +224,7 @@ int main(void)
         nvs_close(store);
         int replacement = 33;
         CHECK(app_kv_set("clock", "first", &replacement, sizeof replacement) == HOST_ERR_FAILED);
-        CHECK(durable[0] == 11 && durable[1] == 22);
+        CHECK(durable[0] == 0 && durable[1] == 22);
         CHECK(open_handles == 0 && iterators == 0);
     }
     failure = FAIL_NONE;
