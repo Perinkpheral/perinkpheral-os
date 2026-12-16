@@ -7,7 +7,7 @@ the previous release. Notes appear on GitHub, in the flasher and on the device's
 ## 0.4.3
 
 - Rectangles, text, maps and applications' bitmaps are drawn a byte at a time instead of a pixel at a time: a full-screen fill takes about a hundredth of its former time, large text about an eighth. Fitting a long line with dots is about eight times faster. Pictures are unchanged.
-- A refresh after the panel slept wakes it about 0.28 s sooner: the waits around the panel's reset and after its sleep command follow the controller's datasheet, while at least 200 ms still pass between the end of one refresh and the next reset, as in Waveshare's sequence.
+- Shorter waits around the panel's reset and after its sleep command, as the controller's datasheet allows: a partial refresh from sleep takes 0.44 s instead of 0.62 s, a fast full refresh 1.73 s instead of 2.0 s. At least 200 ms still pass between the end of one refresh and the next reset, as in Waveshare's sequence.
 - An application that saves a value no larger than the one it replaces no longer makes the device read its whole storage partition first.
 
 ## 0.4.2

@@ -1,7 +1,7 @@
 # 0019. Panel reset and sleep waits counted from the controller's last work
 
 - Date: 2026-12-16
-- Status: proposed; the bench run is pending
+- Status: proposed; the owner's look at the panel after the bench run is pending
 
 ## Context
 
@@ -70,9 +70,32 @@ Recovery keeps Waveshare's waits: the option is off there.
 | Refresh within 200 ms of the controller's last work (a press right after a refresh) | as above | the pulse waits out the 200 ms gap: about the same as before |
 | First reset after start | 100 ms before the pulse | 200 ms before the pulse |
 
-## Bench run
+## Bench run, 2026-12-16
 
-Before the option goes to `main`, on the bench with the main firmware:
+The same device, the same main firmware built twice (`CONFIG_EPD_QUIET_GAP` off and
+on), flashed into `ota_0`; presses injected over the USB console in the menu; refresh
+times from the `display` log (the whole show, from the reset to the end of the BUSY
+wait, and the sleep command where it follows). Fast full refresh on.
+
+| Case | Waveshare waits | Quiet gap |
+|---|---|---|
+| Partial, panel awake (presses 0.8 s apart), median | 416 ms (n=31) | 416 ms (n=102) |
+| Partial from deep sleep (presses 3 s apart), median | 619 ms (n=30) | 439 ms (n=106) |
+| Partial 1.5-1.75 s after the previous one, inside the 200 ms gap, median | 619 ms (n=31) | 440 ms (n=104); 28 of them 500-614 ms, waiting out the gap |
+| Fast full refresh (scene changes), median | 2006 ms (n=14) | 1726 ms (n=50) |
+
+- No `BUSY still high`, no failed refresh, no SPI2 warning in either run; 375 refreshes
+  with the quiet gap.
+- The full refresh includes the sleep command: 280 ms shorter. A partial from sleep is
+  180 ms shorter, and its sleep 1.5 s later no longer adds 100 ms.
+
+Still open before `main`:
+
+- The owner's look at the panel: no grey or faded image, no residue beyond what the
+  same count of partial refreshes left before.
+- Refreshes for data, which sleep at once, over a longer run.
+
+The checks for any later run:
 
 - Hundreds of partial refreshes for data and by presses, and full refreshes, as in
   [0016](0016-panel-spi-dma.md).
