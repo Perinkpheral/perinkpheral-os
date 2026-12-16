@@ -52,14 +52,14 @@ static const frame_box_t WHOLE_FRAME = EPD_WHOLE_FRAME;
  * or swaps the two, so both are the same everywhere else. */
 static frame_box_t s_changed_last_time;
 
-/* What a partial refresh has to send for the panel to show `frame`. */
-static frame_box_t window_for(const uint8_t *frame)
+/* What a partial refresh has to send for the panel to show a frame that differs from the
+ * shown one in `changed`. */
+static frame_box_t window_for(const frame_box_t *changed)
 {
     if (!s_shown_is_on_panel) {
         return WHOLE_FRAME;
     }
-    frame_box_t changed = frame_box_of_change(s_shown, frame, EPD_COLUMNS, DISPLAY_HEIGHT);
-    frame_box_t window = frame_box_join(&changed, &s_changed_last_time);
+    frame_box_t window = frame_box_join(changed, &s_changed_last_time);
     return frame_box_is_empty(&window) ? WHOLE_FRAME : window;
 }
 
@@ -93,7 +93,7 @@ static refresh_kind_t refresh_panel(const uint8_t *frame, refresh_reason_t why, 
         *err = epd_show_full(frame, s_cfg.full_is_fast && why != REFRESH_FOR_KEEPALIVE);
         deadlines_cancel(DEADLINE_PANEL_SLEEP, 0, 0);
     } else {
-        window = window_for(frame);
+        window = window_for(&changed);
         bool stays_awake = refresh_policy_expects_more(why);
         *err = epd_show_partial(frame, &window, stays_awake);
         if (*err == ESP_OK && stays_awake) {

@@ -46,6 +46,8 @@ A review of the firmware for work that costs more than its result found four pla
 8. The search for values of removed applications asks about a namespace once while its
    values follow one another, and not at all for a name already listed.
 9. Line breaking in the kit measures a line once per word, not twice.
+10. A refresh finds the changed part of the frame once, not twice. It runs after the
+    processor has returned to its idle speed.
 
 ESP-IDF already skips the flash write of a value equal to the stored one
 (`Storage::writeItem`, `cmpMultiPageBlob`, `cmpItem`). No change is needed for that.
@@ -100,7 +102,22 @@ differences of runs with the layers added one at a time:
   coastal estimate, they add about 100 ms to the Moscow view: a detailed map is in the
   order of 300 ms of the processor at 160 MHz.
 - Land blocks are decoded from their first row in every band of 32 screen rows that
-  needs them: a block crossed by several bands is decoded several times.
+  needs them: a block crossed by several bands is decoded several times. Rows decoded
+  against rows needed, coastline only:
+
+  | View | Blocks started | Rows decoded | Rows needed | Ratio |
+  | --- | --- | --- | --- | --- |
+  | World | 172 | 7,444 | 7,407 | 1.0 |
+  | Tokyo, 2,000 km | 93 | 5,765 | 2,748 | 2.1 |
+  | Istanbul, 300 km | 15 | 711 | 381 | 1.9 |
+  | Moscow, 1,000 km | 52 | 3,100 | 1,402 | 2.2 |
+  | Limassol, 150 km | 12 | 481 | 212 | 2.3 |
+  | 85 N, 25 km a pixel | 310 | 19,565 | 3,377 | 5.8 |
+
+- The renderer's scratch uses 8,106 of its 8,128 bytes (`MAP_SCRATCH_BYTES`). Bands of
+  64 rows would need about 9,900 bytes and of 128 rows about 13,600, taken from the
+  application's area; decoding each block once for all bands would need the cursors of
+  every band at once.
 
 Not adopted for the map, as each changes pixels or needs memory: cheaper projection of
 water points, a decoder state kept across bands, an incremental land cell along a
