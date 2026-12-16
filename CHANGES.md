@@ -6,7 +6,7 @@ the previous release. Notes appear on GitHub, in the flasher and on the device's
 
 ## 0.4.4
 
-- Drawing, the map and the interpreter of applications are compiled for speed instead of size: a frame with a detailed map takes about 0.61 s of the processor instead of 0.73 s, and applications' code runs about 6 % faster. The firmware is 16 KB larger; pictures are unchanged.
+- Drawing, the map and the interpreter of applications are compiled for speed instead of size: a frame with a detailed map takes about 0.61 s of the processor instead of 0.73 s, and an application that computes its frames, such as donut.c, draws one about 6 % faster. The firmware is 16 KB larger; pictures are unchanged.
 
 ## 0.4.3
 

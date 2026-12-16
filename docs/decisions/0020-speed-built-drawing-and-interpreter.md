@@ -19,7 +19,9 @@ that draw and interpret for speed, or the applications built for speed.
 ## Decision
 
 `gfx`, `map` and `wasm3` are compiled with `-O2` (`target_compile_options` in their
-`CMakeLists.txt`); the rest of the firmware, recovery and the bootloader stay at `-Os`.
+`CMakeLists.txt`); the rest of the firmware and the bootloader stay at `-Os`. Recovery
+carries `gfx`, so its drawing is built with `-O2` too; it carries neither `map` nor
+`wasm3`.
 The flash stays in DIO and applications stay at `-Oz`.
 
 ## Evidence
@@ -32,27 +34,28 @@ written over USB to the bootloader and `ota_0` only. Each configuration was meas
 
 Draw times come from a temporary log of the duration of every `app_on_draw()` call, in
 whole milliseconds, added to all three builds and not committed. Applications were opened
-with `tools/perinkpheral run`; DOWN and UP were pressed four times each. Medians and ranges
-are over the frames each run logged.
+with `tools/perinkpheral run`; DOWN and UP were pressed four times each, except in donut.c,
+which was left to spin. Medians and ranges are over the frames each run logged.
 
 | Measured | All `-Os` | `gfx`, `map` at `-O2` | `gfx`, `map`, `wasm3` at `-O2` |
 | --- | ---: | ---: | ---: |
-| ISS, frames with the map (3 each) | 724-730 ms | 606-622 ms | 606-614 ms |
+| ISS, frames with the map | 724-730 ms (3) | 606-622 ms (5) | 606-614 ms (3) |
 | donut.c, median of frames over 90 ms | 144 ms (31) | 143 ms (39) | 135 ms (40) |
-| Earthquakes, heaviest five frames | 104-108 ms | 118-122 ms | 106-111 ms |
-| AirTraffic, heaviest five frames | 49-58 ms | 49-59 ms | 49-52 ms |
+| Earthquakes, frames over 90 ms | 104-108 ms (3) | 118-122 ms (5) | 106-111 ms (5) |
+| AirTraffic, heaviest frames | 49-58 ms, one of 1,105 ms | 49-59 ms | 49-52 ms |
 | Main image | 2,017,088 B | +3,104 B | +15,872 B |
 | Recovery image | 870,656 B | +608 B | +608 B |
 
 The image sizes are of these builds, which carry the log; without it the main image grows
-from 2,001,568 to 2,017,440 bytes. donut.c's own summary (UP), in separate runs of about
-100 frames: 142 ms a frame at `-Os`, 132 ms with `wasm3` at `-O2`.
+from 2,001,568 to 2,017,440 bytes. donut.c's own summary (UP), in separate runs of 100 to
+187 frames: 142 ms a frame at `-Os`, 132 ms with `wasm3` at `-O2`.
 
 - The map frame shortens by about 110 ms with `gfx` and `map`; `wasm3` does not change it.
 - donut.c, whose time is the interpreter's, shortens by about 6-7 % with `wasm3` only.
 - Earthquakes and AirTraffic do not separate from the run-to-run spread: their heaviest
-  frames move both ways between configurations. World Clock logged too few frames in the
-  later runs to compare.
+  frames move both ways between configurations. AirTraffic's single frame of 1,105 ms,
+  in the first run only, was not repeated in any run and is not attributed. World Clock
+  logged too few frames in the later runs to compare.
 
 ### Flash in QIO
 
@@ -66,7 +69,8 @@ was not measured.
 ### The whole firmware for speed
 
 With `CONFIG_COMPILER_OPTIMIZATION_PERF` the main image is 0x213590 bytes and overflows
-`ota_0` by 0x13590 bytes (79,248 B). GCC also reports `-Wformat-truncation` in
+`ota_0` by 0x13590 bytes (79,248 B). That build also carried temporary measuring code, a
+few hundred bytes, which does not change the conclusion. GCC also reports `-Wformat-truncation` in
 `components/ui/kit.c` at that level, an error under `-Werror`. A release image was not
 built at that level.
 
