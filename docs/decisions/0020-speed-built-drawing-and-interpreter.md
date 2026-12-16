@@ -93,6 +93,8 @@ that loops without calling; it stays.
 
 - The main image grows by 15,872 bytes and recovery by 608 bytes; the development image
   leaves 79,712 bytes of `ota_0`, recovery 46,240 bytes of `factory`.
+  The map's later changes in the same release ([0018](0018-drawing-and-store-costs.md))
+  add 1,056 bytes: 2,018,496 in all, 78,656 bytes of `ota_0` left.
 - A map frame takes about a sixth less of the processor; applications' code runs about
   6-7 % faster.
 - The source is unchanged; only the optimization level differs. The simulator, whose

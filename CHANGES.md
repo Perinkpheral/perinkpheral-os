@@ -8,7 +8,7 @@ the previous release. Notes appear on GitHub, in the flasher and on the device's
 
 - A frame with the world map takes about 0.15 s of the processor instead of 0.73 s: the map no longer divides 64-bit numbers for every pixel (the processor does that in software), reads the world a row of pixels at a time, puts shades and the coastline on eight pixels at a time, and is compiled for speed with drawing. Maps around a place lose the same kind of divisions; they were not timed on the device.
 - The interpreter of applications is compiled for speed too: an application that computes its frames, such as donut.c, draws one about 6 % faster.
-- The firmware is 16 KB larger; pictures are unchanged.
+- The firmware is 17 KB larger; pictures are unchanged.
 
 ## 0.4.3
 
