@@ -404,6 +404,32 @@ static void reference_map(gfx_t *g, const map_view_t *view)
     }
 }
 
+/* The world is exact at any size: the drawing's own arithmetic against map_pixel_cell's. */
+static void test_world_sizes(void)
+{
+    static uint8_t   expected_bits[sizeof bits];
+    static const int SIZES[][2] = { { 400, 260 }, { 400, 300 }, { 399, 257 }, { 251, 173 },
+                                    { 97, 61 },   { 13, 7 },    { 1, 1 } };
+    gfx_t            reference;
+    gfx_init(&reference, expected_bits, SCREEN_W, SCREEN_H);
+    for (size_t index = 0; index < sizeof SIZES / sizeof SIZES[0]; index++) {
+        map_view_t view = { .w = SIZES[index][0], .h = SIZES[index][1], .projection = MAP_WORLD, .land = 16 };
+        fresh(0xA5);
+        map_draw(&screen, &view, true, scratch);
+        reference_map(&reference, &view);
+        int differ = 0;
+        for (int py = 0; py < view.h; py++) {
+            for (int px = 0; px < view.w; px++) {
+                differ += gfx_get(&reference, px, py) != gfx_get(&screen, px, py);
+            }
+        }
+        if (differ) {
+            printf("world %dx%d: %d pixels differ\n", view.w, view.h, differ);
+        }
+        CHECK(differ == 0);
+    }
+}
+
 /* Where interpolation changes the land colour, the exact coast must pass within a tenth
  * of a pixel of its centre. */
 static void test_render(void)
@@ -692,6 +718,7 @@ int main(void)
     test_projection();
     test_points();
     test_validation();
+    test_world_sizes();
     test_render();
     test_render_clipped();
     test_shades();

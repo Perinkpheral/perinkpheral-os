@@ -66,6 +66,8 @@ typedef struct {
     int               x0, x1;   /* the visible columns of the rectangle */
     int               band_top; /* rows from the rectangle's top */
     int               grid_x0, grid_y0;
+    /* The world's cells a pixel, CELLS_ACROSS / 2 / w and CELLS_ACROSS / 4 / h, as whole + part / size */
+    int32_t col_whole, col_part, row_whole, row_part;
 } drawing_t;
 
 static int32_t unwrap(int32_t column, int32_t near)
@@ -134,7 +136,14 @@ static void cell_position(const drawing_t *d, int px, int py, int32_t *row, int3
     const scratch_t *s = d->s;
     MAP_TALLY(cells);
     int gx = px / GRID - d->grid_x0, gy = py / GRID - d->grid_y0;
-    if (d->view->projection == MAP_WORLD || s->exact[gy][gx]) {
+    if (d->view->projection == MAP_WORLD) {
+        /* map_pixel_cell's cell in 32 bits: the C6 divides 64 bits in software, and this ran for
+         * every pixel. With map_view_is_valid's sizes the products stay under 800 * 400 and
+         * 21600 * 512. */
+        int32_t across = 2 * px + 1, down = 2 * py + 1;
+        c = across * d->col_whole + across * d->col_part / d->view->w;
+        r = down * d->row_whole + down * d->row_part / d->view->h;
+    } else if (s->exact[gy][gx]) {
         map_pixel_cell(d->view, &d->frame, px, py, &r, &c);
     } else {
         int dx = px % GRID, dy = py % GRID;
@@ -423,6 +432,11 @@ void map_draw(gfx_t *g, const map_view_t *view, bool dither, void *scratch)
     }
     if (view->projection != MAP_WORLD) {
         map_frame(view, &d.frame);
+    } else {
+        d.col_whole = CELLS_ACROSS / 2 / view->w;
+        d.col_part = CELLS_ACROSS / 2 % view->w;
+        d.row_whole = CELLS_ACROSS / 4 / view->h;
+        d.row_part = CELLS_ACROSS / 4 % view->h;
     }
     for (d.band_top = y0 / BAND * BAND; d.band_top < y1; d.band_top += BAND) {
         int from = d.band_top > y0 ? d.band_top : y0;

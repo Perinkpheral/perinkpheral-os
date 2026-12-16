@@ -139,10 +139,37 @@ device, all at `-Os`; with `gfx` and `map` built with `-O2`, 606-622 ms
 ([0020](0020-speed-built-drawing-and-interpreter.md)). Neither the decoding nor the water's
 projection was measured apart.
 
+Most of that was division. On the world map `cell_position` asked `map_pixel_cell` for
+every pixel it answered, and `map_pixel_cell` divides 64-bit numbers there; the C6 has no
+64-bit division and calls `__divdi3`. The drawing now takes the same quotient in 32 bits,
+`(2 px + 1) * whole + (2 px + 1) * part / w`, with `whole` and `part` the quotient and
+remainder of `CELLS_ACROSS / 2` by the width (the rows likewise, by the height), worked
+out once a map. It equals the 64-bit quotient for every size from 1 to 4096 and every
+pixel from `-size` to `2 * size`: 25,171,968 values compared. `test_map` checks the world at
+seven sizes against `map_pixel_cell` pixel for pixel; `bench_map`'s six views are the same
+bytes.
+
+The same frame took 354-370 ms of `app_on_draw()` on the device, `gfx`, `map` and `wasm3`
+at `-O2`, over seven frames with the map in two runs. A run timed with the cycle counter
+(`esp_cpu_get_cycle_count`, not kept) split the world map into:
+
+| Part | Time |
+| --- | --- |
+| The bands | 303-306 ms |
+| of which the land decoded (`map_land_next`) | 117-118 ms |
+| of which the columns started | 3.9 ms |
+| Shades and the coastline (`finish`) | 45-51 ms |
+| Rivers and lakes | none on this map |
+
+The rest of the bands, about 180 ms, answers pixels one at a time: the cell, a binary
+search in the land row, the bit. The azimuthal maps of Earthquakes and AirTraffic were not
+drawn in the timed runs; their 64-bit divisions in `map_project_place` (four a point of
+water), `map_row_cosine` and `prepare_grid` remain.
+
 ## Reopen when
 
 - The map's time is measured on the device: decide then whether its decoding or the
-  water's projection is worth memory or a change of pixels. Measured as a whole on
-  2026-12-16 (above); its parts are not.
+  water's projection is worth memory or a change of pixels. The world map's parts were
+  measured on 2026-12-16 (above); the azimuthal maps' are not.
 - A limit of the contract is lowered, or a value is written into an application's
   namespace without the check: then a value that does not grow may exceed it.
