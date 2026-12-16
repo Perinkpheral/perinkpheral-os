@@ -161,15 +161,45 @@ at `-O2`, over seven frames with the map in two runs. A run timed with the cycle
 | Shades and the coastline (`finish`) | 45-51 ms |
 | Rivers and lakes | none on this map |
 
-The rest of the bands, about 180 ms, answers pixels one at a time: the cell, a binary
-search in the land row, the bit. The azimuthal maps of Earthquakes and AirTraffic were not
-drawn in the timed runs; their 64-bit divisions in `map_project_place` (four a point of
-water), `map_row_cosine` and `prepare_grid` remain.
+The rest of the bands, about 180 ms, answered pixels one at a time: the cell, a binary
+search in the land row, the bit.
+
+Then three more changes, each with the same pictures:
+
+- The world map is drawn a row of pixels at a time. There a pixel's land row follows its
+  screen row alone and its land column its screen column alone, both growing, so a row of
+  pixels walks one land row's transitions once instead of searching them a pixel; the
+  cursors stay for the azimuthal maps.
+- The shades and the coastline are put on eight pixels at a time, in the surface's bytes:
+  the neighbours by shifts, a shade's dither as one byte a row (it repeats every four
+  columns). Relief still answers its land pixels one at a time.
+- Division in 32 bits where the 64-bit quotient is not needed: `map_row_cosine` as
+  `row * 2^18 / 675` (equal to the 64-bit quotient for all 2^32 rows), `prepare_grid`'s
+  tolerance once a map instead of once a square, and the divisions of `project` and of a
+  lake's fill by 32 bits whenever the dividend fits, else as before.
+
+A differential run of the map component against the previous one: 6,000 random views (1,457
+world, 4,543 azimuthal; sizes, places, scales, layers, shades, dither, offsets and clips at
+random) drew the same bytes; an edge changed on purpose differed in 35 of 1,000.
+`bench_map`'s six views are the same bytes; the simulator's 996 pictures pass.
+
+On the device a frame of ISS with its map took 145-152 ms of `app_on_draw()` (four frames
+with the map, one run). The azimuthal maps were not timed on the device: Earthquakes had no
+events near and drew no map in the run, and AirTraffic drew none either.
+
+Tried and not kept: keeping, past the 8,128 bytes, where each block of land was left for
+the next band. A band starts a block about where the previous one's last pixel row was, and
+rows of land curve across the screen, so the bands' rows overlap: kept 4 rows before the
+next band's lowest, the marks saved 31 and 47 % of the symbols on the views of 300 and
+150 km but 3 and 7 % on those of 2,000 and 1,000 km, about 5 ms a frame on the device, for
+4.9 KB more of the application area. Decoding each block once needs its decoded rows kept
+(tens of KB) or taller bands, which move some pixels.
 
 ## Reopen when
 
 - The map's time is measured on the device: decide then whether its decoding or the
   water's projection is worth memory or a change of pixels. The world map's parts were
-  measured on 2026-12-16 (above); the azimuthal maps' are not.
+  measured on 2026-12-16 (above) and since drawn faster; the azimuthal maps' are not
+  measured.
 - A limit of the contract is lowered, or a value is written into an application's
   namespace without the check: then a value that does not grow may exceed it.

@@ -69,8 +69,11 @@ static void fill_ring(gfx_t *g, water_scratch_t *work, int count, int top, int b
             if ((a.y > y) == (b.y > y)) {
                 continue;
             }
-            int x = a.x + (int)((int64_t)(y - a.y) * (b.x - a.x) / (b.y - a.y));
-            int k = used++;
+            /* in 32 bits when the product fits, as the C6 divides 64 bits in software */
+            int64_t across = (int64_t)(y - a.y) * (b.x - a.x);
+            int     x = a.x + (across > INT32_MIN && across <= INT32_MAX ? (int32_t)across / (b.y - a.y)
+                                                                         : (int)(across / (b.y - a.y)));
+            int     k = used++;
             while (k && work->crossings[k - 1] > x) {
                 work->crossings[k] = work->crossings[k - 1];
                 k--;

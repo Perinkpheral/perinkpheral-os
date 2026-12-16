@@ -201,12 +201,16 @@ static int32_t row_of(int32_t lat)
     return (int32_t)(((uint64_t)((int64_t)QUARTER_TURN - lat) * (uint64_t)CELLS_ACROSS) >> 32);
 }
 
+_Static_assert(CELLS_ACROSS == 675LL << 14, "map_row_cosine divides by 675 and shifts by 18");
+
 int32_t map_row_cosine(int32_t row)
 {
-    int32_t sine, cosine;
-    sincos_turn(
-        (uint32_t)(QUARTER_TURN - (uint32_t)(((uint64_t)(uint32_t)row << 32) / (uint64_t)CELLS_ACROSS)),
-        &sine, &cosine);
+    /* The row's latitude below the pole in 2^-32 of a turn, row * 2^32 / CELLS_ACROSS, which is
+     * row * 2^18 / 675: in 32 bits, as the C6 divides 64 bits in software. Equal to the 64-bit
+     * quotient for every 32-bit row. */
+    uint32_t from_pole = ((uint32_t)row / 675u << 18) + ((uint32_t)row % 675u << 18) / 675u;
+    int32_t  sine, cosine;
+    sincos_turn((uint32_t)(QUARTER_TURN - from_pole), &sine, &cosine);
     (void)sine;
     return cosine > 0 ? cosine : 0;
 }
@@ -271,6 +275,12 @@ void map_pixel_cell(const map_view_t *view, const map_frame_t *frame, int32_t px
     *col = column_of(lon);
 }
 
+/* n / d for a positive d, as C truncates it: in 32 bits when n fits, which is nearly always. */
+static int64_t divide(int64_t n, int32_t d)
+{
+    return n > INT32_MIN && n <= INT32_MAX ? (int32_t)n / d : n / d;
+}
+
 /* A vector on an azimuthal map, in pixels times 256 from the rectangle's corner. */
 static bool project(const map_view_t *view, const map_frame_t *frame, const int32_t p[3], int32_t *x256,
                     int32_t *y256)
@@ -292,8 +302,8 @@ static bool project(const map_view_t *view, const map_frame_t *frame, const int3
     sincos_turn((uint32_t)bearing, &sine, &cosine);
     int64_t east256 = (metres256 * sine) >> 30;
     int64_t north256 = (metres256 * cosine) >> 30;
-    *x256 = (int32_t)(view->w * 128 + east256 / view->m_per_px);
-    *y256 = (int32_t)(view->h * 128 - north256 / view->m_per_px);
+    *x256 = (int32_t)(view->w * 128 + divide(east256, view->m_per_px));
+    *y256 = (int32_t)(view->h * 128 - divide(north256, view->m_per_px));
     return true;
 }
 
