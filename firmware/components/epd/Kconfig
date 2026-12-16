@@ -10,4 +10,16 @@ menu "Panel driver"
             registers with CS toggled per byte, as recovery keeps doing.
             docs/decisions/0016-panel-spi-dma.md.
 
+    config EPD_QUIET_GAP
+        bool "Wait before a panel reset by the time since the panel last worked"
+        default n
+        help
+            The reset pulse comes at least 200 ms after the controller last
+            worked (the end of a BUSY wait or the deep sleep command), the
+            time Waveshare's sequence leaves, and at least 10 ms after RST
+            went high. BUSY is read 10 ms after the pulse. Nothing is waited
+            after the deep sleep command. Off, the waits are Waveshare's:
+            100 ms before the pulse, 100 ms after it and 100 ms after the
+            sleep command. docs/decisions/0019-panel-waits.md.
+
 endmenu
