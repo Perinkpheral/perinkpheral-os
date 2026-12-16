@@ -1,7 +1,7 @@
 # 0019. Panel reset and sleep waits counted from the controller's last work
 
 - Date: 2026-12-16
-- Status: proposed; the owner's look at the panel after the bench run is pending
+- Status: accepted
 
 ## Context
 
@@ -89,11 +89,8 @@ wait, and the sleep command where it follows). Fast full refresh on.
 - The full refresh includes the sleep command: 280 ms shorter. A partial from sleep is
   180 ms shorter, and its sleep 1.5 s later no longer adds 100 ms.
 
-Still open before `main`:
-
-- The owner's look at the panel: no grey or faded image, no residue beyond what the
-  same count of partial refreshes left before.
-- Refreshes for data, which sleep at once, over a longer run.
+- The owner looked at the panel after the run: no grey or faded image, no residue.
+- Outstanding: refreshes for data, which sleep at once, over a run of days.
 
 The checks for any later run:
 

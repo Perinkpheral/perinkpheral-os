@@ -57,4 +57,4 @@ and exclude machine-specific paths and secrets. KiB means 1,024 bytes; KB means
 | [0016](0016-panel-spi-dma.md) | Panel bytes over SPI2 with DMA, CS held over each transfer | 2026-12-15 | accepted |
 | [0017](0017-idle-power.md) | Less awake time while power saving: the panel after data, the idle clock | 2026-12-15 | accepted |
 | [0018](0018-drawing-and-store-costs.md) | Drawing by bytes, a shorter fit, no census for a value that does not grow; the map's cost | 2026-12-16 | accepted |
-| [0019](0019-panel-waits.md) | Panel reset and sleep waits counted from the controller's last work | 2026-12-16 | proposed |
+| [0019](0019-panel-waits.md) | Panel reset and sleep waits counted from the controller's last work | 2026-12-16 | accepted |
