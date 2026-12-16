@@ -55,7 +55,11 @@ typedef struct {
     uint16_t   row_head[MAP_LAND_BLOCK_ROWS];
     int32_t    grid[GRID_ROWS][GRID_COLUMNS][2]; /* row, column of the grid's pixels */
     uint8_t    exact[GRID_ROWS - 1][GRID_COLUMNS - 1];
-    cursor_t   cursors[2 * MAP_WIDTH_MAX];
+    union {
+        cursor_t cursors[2 * MAP_WIDTH_MAX];     /* the azimuthal bands' */
+        uint16_t columns[MAP_WIDTH_MAX];         /* the world band's: the land column of a pixel */
+        uint8_t  rows[4][MAP_WIDTH_MAX / 8 + 2]; /* finish's: the visible bytes and three rows */
+    };
 } scratch_t;
 
 _Static_assert(sizeof(scratch_t) <= MAP_SCRATCH_BYTES, "MAP_SCRATCH_BYTES holds the renderer's scratch");
@@ -314,8 +318,7 @@ static void draw_world_band(drawing_t *d, int y0, int y1)
 {
     scratch_t *s = d->s;
     int        width = d->x1 - d->x0;
-    uint16_t  *columns = (uint16_t *)s->cursors; /* the land column of each visible pixel */
-    _Static_assert(sizeof s->cursors >= MAP_WIDTH_MAX * sizeof(uint16_t), "a land column a pixel");
+    uint16_t  *columns = s->columns;
     for (int x = 0; x < width; x++) {
         int row, column;
         cell_at(d, d->x0 + x, y0, &row, &column);
@@ -426,12 +429,10 @@ static void finish(drawing_t *d, int y0, int y1, bool dither)
 {
     int       buffer_x0 = d->g->origin_x + d->view->x + d->x0, buffer_x1 = buffer_x0 + d->x1 - d->x0;
     int       first = buffer_x0 >> 3, bytes = ((buffer_x1 - 1) >> 3) - first + 1;
-    uint8_t  *rows = (uint8_t *)d->s->cursors;
-    uint8_t  *visible = rows, *above = rows + bytes, *here = rows + 2 * bytes, *below = rows + 3 * bytes;
+    uint8_t  *visible = d->s->rows[0], *above = d->s->rows[1], *here = d->s->rows[2], *below = d->s->rows[3];
     bool      coast = (d->view->flags & MAP_COASTLINE) != 0;
     bool      relief = (d->view->flags & MAP_RELIEF) != 0;
     const int land = d->view->land, sea = d->view->sea;
-    _Static_assert(sizeof d->s->cursors >= 4 * (MAP_WIDTH_MAX / 8 + 2), "four rows of bytes");
     memset(visible, 0xFF, (size_t)bytes);
     visible[0] &= (uint8_t)(0xFF >> (buffer_x0 & 7));
     visible[bytes - 1] &= (uint8_t)(0xFF << (7 - ((buffer_x1 - 1) & 7)));

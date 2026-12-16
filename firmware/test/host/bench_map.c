@@ -10,7 +10,8 @@
  * The C6 cycles per operation are estimates from the instructions -Os generates for each
  * inner loop for RV32IMAC (riscv32-esp-elf-objdump), at about one cycle each, with code and
  * tables read from flash through the cache. They are not measured on the chip: read them
- * as half to twice the stated value.
+ * as half to twice the stated value. The world view no longer answers pixels one at a time,
+ * so its estimate means less; its time measured on the device is in decision 0018.
  */
 #include <stdio.h>
 #include <stdlib.h>

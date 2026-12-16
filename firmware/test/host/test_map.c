@@ -404,6 +404,51 @@ static void reference_map(gfx_t *g, const map_view_t *view)
     }
 }
 
+/* The coastline against its definition, with the map moved by 0 to 8 pixels across the
+ * surface's bytes: a land pixel with a sea neighbour inside the map, never one past its edge.
+ * The land is drawn solid without a coast, then the coast alone, so no dither enters. */
+static void test_coast_by_bytes(void)
+{
+    static bool land[40][391];
+    map_view_t  shown[] = { { .projection = MAP_WORLD }, views(3), views(7) };
+    for (size_t index = 0; index < sizeof shown / sizeof shown[0]; index++) {
+        int differ = 0;
+        for (int shift = 0; shift <= 8; shift++) {
+            map_view_t view = shown[index];
+            view.x = shift;
+            view.y = 3;
+            view.w = 391;
+            view.h = 40;
+            view.sea = 0;
+            view.land = 16;
+            view.flags = 0;
+            fresh(0xA5);
+            map_draw(&screen, &view, true, scratch);
+            for (int y = 0; y < view.h; y++) {
+                for (int x = 0; x < view.w; x++) {
+                    land[y][x] = gfx_get(&screen, shift + x, 3 + y);
+                }
+            }
+            view.land = 0;
+            view.flags = MAP_COASTLINE;
+            fresh(0x5A);
+            map_draw(&screen, &view, true, scratch);
+            for (int y = 0; y < view.h; y++) {
+                for (int x = 0; x < view.w; x++) {
+                    bool coast = land[y][x] &&
+                                 ((y > 0 && !land[y - 1][x]) || (y + 1 < view.h && !land[y + 1][x]) ||
+                                  (x > 0 && !land[y][x - 1]) || (x + 1 < view.w && !land[y][x + 1]));
+                    differ += gfx_get(&screen, shift + x, 3 + y) != coast;
+                }
+            }
+        }
+        if (differ) {
+            printf("view %zu: %d pixels of the coast differ\n", index, differ);
+        }
+        CHECK(differ == 0);
+    }
+}
+
 /* The world is exact at any size: the drawing's own arithmetic against map_pixel_cell's. */
 static void test_world_sizes(void)
 {
@@ -719,6 +764,7 @@ int main(void)
     test_points();
     test_validation();
     test_world_sizes();
+    test_coast_by_bytes();
     test_render();
     test_render_clipped();
     test_shades();
