@@ -103,7 +103,7 @@ jobs:
           distribution: temurin
           java-version: 21
       # the tools' libraries from the runner's Gradle home, not from Maven Central every run: it answers 429
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
         with:
           cache-disabled: true
       - name: wasi-sdk
@@ -190,7 +190,7 @@ jobs:
       # The container's own home is lost with it; this one is kept by the runner. One a
       # runner: two builds starting in one home at once failed to start Gradle.
       - run: echo "GRADLE_USER_HOME=$RUNNER_TOOL_CACHE/gradle-$RUNNER_NAME" >> "$GITHUB_ENV"
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
         with:
           cache-disabled: true
       - name: wasi-sdk
@@ -300,7 +300,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
         with:
           cache-disabled: true
       # The runner carries what this needs, installed once: build-essential for the
