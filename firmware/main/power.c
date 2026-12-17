@@ -22,8 +22,8 @@ static const char *TAG = "power";
 #define CPU_MHZ      160
 /* While power saving and between the awake periods, the processor waits at the crystal's
  * frequency: a panel refresh (BUSY, the reset) is mostly waiting. The main event loop and the
- * poller hold CPU_MHZ while they work (power_work_begin); the radio and the panel's SPI raise
- * the frequency with their own locks. */
+ * poller hold CPU_MHZ while they work (power_work_begin); the radio raises the frequency
+ * through the lock its driver holds while it is on. */
 #define CPU_IDLE_MHZ 40
 
 static SemaphoreHandle_t s_lock;
