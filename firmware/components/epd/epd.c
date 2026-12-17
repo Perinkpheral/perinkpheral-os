@@ -148,10 +148,8 @@ static void tx_registers(const uint8_t *d, size_t n)
 enum { LINE_MOSI, LINE_SCLK, LINE_CS, LINE_COUNT };
 
 static spi_device_handle_t s_spi;
-/* The SPI2 output signal of each line. */
-static uint32_t s_line_signals[LINE_COUNT];
-/* The lines are connected to SPI2 now. */
-static bool s_is_routed;
+static uint32_t            s_line_signals[LINE_COUNT];
+static bool                s_is_routed;
 /* The first failure of SPI2 since the show began; the show reports it. */
 static esp_err_t s_tx_err;
 
@@ -213,7 +211,6 @@ static void lines_route(void)
     s_is_routed = true;
 }
 
-/* Gives the lines back to the GPIO registers. */
 static void lines_release(void)
 {
     if (!s_is_routed) {
@@ -227,6 +224,11 @@ static void lines_release(void)
 
 static void tx_spi(const uint8_t *d, size_t n)
 {
+    /* The first failure lost the show: the rest of its bytes would go to a controller that is
+     * not listening. finish() resets it. */
+    if (s_tx_err != ESP_OK) {
+        return;
+    }
     spi_transaction_t transfer = { .length = n * 8 };
     esp_err_t         err;
     if (n <= SPI_SMALL_BYTES) {
@@ -278,6 +280,10 @@ static int64_t s_worked_at_us;
  * is bounded. */
 static bool wait_busy(const char *what, int timeout_ms)
 {
+    /* A failed transfer already decided the show; waiting would only delay the reset. */
+    if (s_tx_err != ESP_OK) {
+        return false;
+    }
     int ms = 0;
     /* Two ticks are at least 1 ms; one may be no time at all, and BUSY read before it rises reads
      * as a finished refresh. */
@@ -301,7 +307,6 @@ static bool wait_busy(const char *what, int timeout_ms)
  * delay is at least the requested time (20 ms while the flash is being erased), so this one is
  * counted with nothing else running. */
 #define RESET_LOW_US             2000
-/* Waveshare's waits around the pulse. */
 #define WAVESHARE_HIGH_BEFORE_MS 100
 #define WAVESHARE_HIGH_AFTER_MS  100
 /* CONFIG_EPD_QUIET_GAP: RST high at least this long before the pulse, so that the module's
@@ -311,8 +316,6 @@ static bool wait_busy(const char *what, int timeout_ms)
 #define QUIET_HIGH_BEFORE_MS     10
 #define QUIET_HIGH_AFTER_MS      10
 
-/* Milliseconds to wait before the reset pulse: at least QUIET_HIGH_BEFORE_MS, and until
- * WAVESHARE_GAP_US have passed since the controller last worked. */
 static int quiet_wait_ms(void)
 {
     int64_t left_us = s_worked_at_us + WAVESHARE_GAP_US - esp_timer_get_time();
@@ -398,7 +401,6 @@ static void stay_up(void)
     }
 }
 
-/* Waveshare's wait after the sleep command. */
 #define WAVESHARE_SLEEP_MS 100
 
 static void deep_sleep(void)
@@ -423,8 +425,10 @@ static esp_err_t finish(const char *what, int timeout_ms, bool stays_awake)
 {
     if (s_tx_err != ESP_OK) {
         /* The controller got part of a sequence: it is reset and sent to sleep, and the caller
-         * learns that the panel content is unknown. */
+         * learns that the panel content is unknown. The error is cleared first, so the reset and
+         * the sleep command themselves go out. */
         esp_err_t err = s_tx_err;
+        s_tx_err = ESP_OK;
         /* The activation may have gone through: the gap is counted from now. */
         s_worked_at_us = esp_timer_get_time();
         hw_reset();
