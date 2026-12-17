@@ -24,7 +24,7 @@ extern "C" {
 #define SIGNAL_BARS_FULL          3
 #define SIGNAL_BARS_THREE_DBM     (-67)
 #define SIGNAL_BARS_TWO_DBM       (-77)
-#define SIGNAL_BARS_HYSTERESIS_DB 4
+#define SIGNAL_BARS_HYSTERESIS_DB 6 /* a device at rest swung 12 dB: decision 0021 */
 
 /* The bars to show for `rssi_dbm` when `kept` are shown now; SIGNAL_BARS_NONE takes the
  * bars of the signal without hysteresis. */
