@@ -337,8 +337,8 @@ What it shows
 Top left
 Сверху слева
 
-Wi-Fi icon. A crossed-out icon means the device is offline.
-Значок Wi-Fi. Перечёркнутый значок означает, что устройство без сети.
+Wi-Fi icon. The bars show the signal: three for strong, one for weak. A crossed-out icon means the device is offline.
+Значок Wi-Fi. Палки показывают сигнал: три - сильный, одна - слабый. Перечёркнутый значок означает, что устройство без сети.
 
 Top right
 Сверху справа

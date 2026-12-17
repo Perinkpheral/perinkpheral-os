@@ -68,6 +68,7 @@ static void draw_header(gfx_t *surface, const scene_t *scene, void *context)
     status_read(&status);
     header_now_t now = {
         .network_ok = status.wifi_connected,
+        .signal_bars = status.signal_bars,
         .time_known = status.date_known,
         .shows_clock = status.shows_clock,
         .local = status.local,

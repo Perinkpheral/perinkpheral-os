@@ -22,7 +22,7 @@ BUILD    := build
 
 INCLUDES := -I$(BUILD) -I$(APPSYS)/include -I$(COMP)/appstore/include -I$(UI)/include -I$(GFX)/include -I$(COMP)/words/include -I$(GFX)/fonts -I$(MAP)/include \
             -I$(QR)/include -I$(QR)/qrcodegen -I$(WASM3) -I$(SDK) -I$(SDK)/lib \
-            -I$(COMP)/board/include -I$(COMP)/appconf/include -I$(COMP)/deadlines/include -I$(FW)/main -Istubs
+            -I$(COMP)/board/include -I$(COMP)/appconf/include -I$(COMP)/deadlines/include -I$(FW)/main -Istubs -I$(COMP)/net/include
 OPT      ?= -O2 -g
 # The interpreter's limits are the device's (m3_limits.h), in wasm3 and in every file that
 # includes its headers.
@@ -42,7 +42,7 @@ SOURCES := sim.c \
            $(UI)/wm.c $(UI)/back_switch.c $(FW)/main/question_press.c $(FW)/main/notifications.c $(FW)/main/scene_notify.c $(UI)/notice_queue.c $(UI)/notice.c $(UI)/kit.c $(UI)/scrollbar.c $(UI)/list.c \
            $(GFX)/gfx.c $(GFX)/gfx_icons.c $(GFX)/gfx_icon_art.c $(COMP)/words/words.c $(GFX)/font_square.c \
            $(MAP)/map_geo.c $(MAP)/map_land.c $(MAP)/map_land_data.c $(MAP)/map_draw.c $(MAP)/map_relief.c $(MAP)/map_water.c $(MAP)/map_water_data.c \
-           $(FW)/main/screens.c $(FW)/main/low_battery.c $(COMP)/appconf/appconf.c $(FW)/main/header.c $(FW)/main/scene_menu.c $(COMP)/deadlines/deadline_table.c $(QR)/qrcodegen/qrcodegen.c
+           $(FW)/main/screens.c $(FW)/main/low_battery.c $(COMP)/appconf/appconf.c $(FW)/main/header.c $(COMP)/net/signal_bars.c $(FW)/main/scene_menu.c $(COMP)/deadlines/deadline_table.c $(QR)/qrcodegen/qrcodegen.c
 WASM3_SOURCES := $(filter-out $(WASM3)/m3_compile.c,$(wildcard $(WASM3)/*.c)) $(COMP)/wasm3/m3_budget_compile.c
 
 WASM3_DEPS := $(WASM3_SOURCES) $(WASM3)/m3_compile.c $(wildcard $(WASM3)/*.h) $(COMP)/wasm3/m3_limits.h

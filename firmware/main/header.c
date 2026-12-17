@@ -59,6 +59,23 @@ void header_when(const struct tm *local, bool shows_clock, char *out, size_t siz
              word((word_t)(WORD_JAN + local->tm_mon)));
 }
 
+/* The connection icon: struck through without a network, whatever its signal was; with
+ * one, its bars. */
+static int network_icon(const header_now_t *now)
+{
+    if (!now->network_ok) {
+        return GFX_ICON_NO_SIGNAL;
+    }
+    switch (now->signal_bars) {
+    case 1:
+        return GFX_ICON_SIGNAL_LOW;
+    case 2:
+        return GFX_ICON_SIGNAL_MEDIUM;
+    default:
+        return GFX_ICON_SIGNAL;
+    }
+}
+
 screens_header_t header_compose(const header_state_t *kept, const header_now_t *now, char *when,
                                 size_t when_size)
 {
@@ -67,7 +84,7 @@ screens_header_t header_compose(const header_state_t *kept, const header_now_t *
         header_when(&now->local, now->shows_clock, when, when_size);
     }
     screens_header_t header = {
-        .left_icon = now->network_ok ? GFX_ICON_SIGNAL : GFX_ICON_NO_SIGNAL,
+        .left_icon = network_icon(now),
         .left = now->scene_left,
         .right = now->scene_right != NULL ? now->scene_right
                  : now->time_known        ? when

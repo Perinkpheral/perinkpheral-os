@@ -77,7 +77,7 @@ TESTS   += test_m3_area test_web_memory test_web_requests
 TESTS   += test_standin_text
 TESTS   += test_standin_contract test_standin_network test_standin_checks test_standin_requests test_standin_fullscreen test_display
 TESTS   += test_app_storage test_app_kv test_app_store_faults test_app_host_files
-TESTS   += test_wifi_networks test_wifi_search
+TESTS   += test_wifi_networks test_wifi_search test_signal_bars
 TESTS   += test_catalog_stream test_unicode
 TESTS   += test_app_update_policy
 TESTS   += test_app_update_schedule
@@ -125,8 +125,8 @@ test_net_time: test_net_time.c tinytest.h $(NET)/net_time.c $(SDK)/host/time.h $
 test_app_host_time: test_app_host_time.c tinytest.h $(MAIN)/app_host.c $(DEADLINES)/deadline_table.c $(wildcard time_stubs/*.h)
 	$(CC) $(CFLAGS) -fno-sanitize=address -ffunction-sections -fdata-sections -Itime_stubs -Ievent_stubs -Iinstall_stubs -Ipersistence_stubs $(MANIFEST_FLAGS) -I$(MAIN) -I$(APPCONF)/include -I$(NET)/include -I$(DEADLINES)/include -I$(UI)/include -I$(GFX)/include -o $@ test_app_host_time.c $(DEADLINES)/deadline_table.c $(HOST_TEST_LDFLAGS)
 
-test_status: test_status.c tinytest.h $(MAIN)/status.c $(MAIN)/status.h $(NET)/wifi_status.c $(NET)/include/wifi_status.h $(NET)/wifi_plan.c $(wildcard event_stubs/freertos/*.h)
-	$(CC) $(CFLAGS) -Ievent_stubs -Iinstall_stubs -Ipersistence_stubs -I$(MAIN) -I$(APPCONF)/include -I$(NET)/include -I$(DEADLINES)/include -o $@ test_status.c $(MAIN)/status.c $(NET)/wifi_status.c $(NET)/wifi_plan.c
+test_status: test_status.c tinytest.h $(MAIN)/status.c $(MAIN)/status.h $(NET)/wifi_status.c $(NET)/include/wifi_status.h $(NET)/wifi_plan.c $(NET)/signal_bars.c $(NET)/include/signal_bars.h $(wildcard event_stubs/freertos/*.h)
+	$(CC) $(CFLAGS) -Ievent_stubs -Iinstall_stubs -Ipersistence_stubs -I$(MAIN) -I$(APPCONF)/include -I$(NET)/include -I$(DEADLINES)/include -o $@ test_status.c $(MAIN)/status.c $(NET)/wifi_status.c $(NET)/wifi_plan.c $(NET)/signal_bars.c
 
 POLLER_PURE_SRCS := $(APPSTORE)/poll_cooldown.c $(APPSTORE)/poll_memory.c $(APPSTORE)/poll_transport.c
 POLLER_PURE_DEPS := $(POLLER_PURE_SRCS) $(APPSTORE)/include/poll_cooldown.h $(APPSTORE)/include/poll_memory.h $(APPSTORE)/include/poll_transport.h
@@ -184,6 +184,9 @@ test_poller: $(POLLER_PURE_DEPS) test_poller.c tinytest.h $(MAIN)/poller.c $(MAI
 
 test_wifi_credentials: test_wifi_credentials.c tinytest.h $(NET)/wifi_credentials.c $(NET)/include/wifi_credentials.h
 	$(CC) $(CFLAGS) -I$(NET)/include -o $@ test_wifi_credentials.c $(NET)/wifi_credentials.c
+
+test_signal_bars: test_signal_bars.c tinytest.h $(NET)/signal_bars.c $(NET)/include/signal_bars.h
+	$(CC) $(CFLAGS) -I$(NET)/include -o $@ test_signal_bars.c $(NET)/signal_bars.c
 
 test_wifi_search: test_wifi_search.c tinytest.h $(NET)/wifi_search.c $(NET)/include/wifi_search.h
 	$(CC) $(CFLAGS) -I$(NET)/include -o $@ test_wifi_search.c $(NET)/wifi_search.c

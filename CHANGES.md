@@ -4,6 +4,11 @@ Firmware release notes, newest first. Each successful push to `main` publishes a
 CI uses the matching version section for its notes; otherwise it lists commits since
 the previous release. Notes appear on GitHub, in the flasher and on the device's page.
 
+## 0.5.0
+
+- The header's Wi-Fi icon shows the signal of the access point in one to three bars: three at -67 dBm and above, two down to -77 dBm, one below. A bar changes only when the signal is 4 dB past the boundary, so a signal on a boundary does not refresh the panel. The signal is read when the header is drawn; nothing is woken for it. With the radio asleep the last bars stay; without a network the icon is struck through as before.
+- Two icons for applications: `HOST_ICON_SIGNAL_LOW` (one bar) and `HOST_ICON_SIGNAL_MEDIUM` (two bars), beside `HOST_ICON_SIGNAL` (three). An application that draws them declares firmware 0.5.0 as its minimum.
+
 ## 0.4.4
 
 - A frame with the world map takes about 0.15 s of the processor instead of 0.73 s: the map no longer divides 64-bit numbers for every pixel (the processor does that in software), reads the world a row of pixels at a time, puts shades and the coastline on eight pixels at a time, and is compiled for speed with drawing. Maps around a place lose the same kind of divisions; they were not timed on the device.

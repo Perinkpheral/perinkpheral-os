@@ -74,6 +74,8 @@ typedef enum {
     GFX_ICON_LAYERS,
     GFX_ICON_PROGRESS,
     GFX_ICON_CUBE,
+    GFX_ICON_SIGNAL_LOW,
+    GFX_ICON_SIGNAL_MEDIUM,
     GFX_ICON_COUNT,
 } gfx_icon_id_t;
 

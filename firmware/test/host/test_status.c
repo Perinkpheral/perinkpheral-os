@@ -11,6 +11,7 @@
 #include "freertos/semphr.h"
 
 static wifi_status_t network;
+static int           signal_dbm = -50;
 static int           changes;
 static bool          mutex;
 
@@ -32,6 +33,14 @@ void xSemaphoreGive(SemaphoreHandle_t lock)
 void wifi_get_status(wifi_status_t *status)
 {
     *status = network;
+}
+bool wifi_signal(int *rssi)
+{
+    if (network.phase != WIFI_PHASE_ONLINE || network.is_radio_off) {
+        return false;
+    }
+    *rssi = signal_dbm;
+    return true;
 }
 void settings_read(appconf_t *settings)
 {
@@ -87,6 +96,50 @@ static void receive_address(wifi_plan_t *plan, int64_t now_ms)
     wifi_status_update(&network, plan->phase, false);
 }
 
+static int read_bars(void)
+{
+    status_t status;
+    status_read(&status);
+    return status.signal_bars;
+}
+
+/* Online, the bars follow the signal past the hysteresis and a change reports the header;
+ * asleep they stay; lost, the icon is struck through and the next connection starts anew. */
+static void test_signal_bars(wifi_plan_t *plan)
+{
+    int before = changes;
+    signal_dbm = -50;
+    status_check();
+    CHECK(read_bars() == 3);
+    signal_dbm = -70; /* within the margin of the boundary at -67 */
+    status_check();
+    CHECK(read_bars() == 3 && changes == before);
+    signal_dbm = -72;
+    status_check();
+    CHECK(read_bars() == 2 && changes == before + 1);
+    signal_dbm = -90;
+    status_check();
+    CHECK(read_bars() == 1 && changes == before + 2);
+
+    wifi_status_update(&network, plan->phase, true); /* the radio sleeps */
+    status_check();
+    CHECK(read_bars() == 1 && changes == before + 2);
+    wifi_status_update(&network, plan->phase, false);
+
+    wifi_plan_step(plan, WIFI_EVENT_DISCONNECTED, 2000);
+    wifi_status_update(&network, plan->phase, false);
+    status_check();
+    CHECK(read_bars() == 3 && changes == before + 3);
+    signal_dbm = -70; /* a new connection takes the signal as it is */
+    begin_attempt(plan, 3000);
+    receive_address(plan, 4000);
+    status_check();
+    CHECK(read_bars() == 2 && changes == before + 4);
+    signal_dbm = -50;
+    status_check();
+    CHECK(read_bars() == 3 && changes == before + 5);
+}
+
 static void test_network_up_generation(void)
 {
     wifi_status_t status = { 0 };
@@ -118,6 +171,8 @@ int main(void)
     expect_connection(false, 0);
     receive_address(&plan, 1000);
     expect_connection(true, 1);
+    test_signal_bars(&plan);
+    changes = 1;
 
     /* Sleeping the radio preserves success without an active address. */
     wifi_status_update(&network, plan.phase, true);
