@@ -101,7 +101,8 @@ static bool s_is_looking_in_one_place;
  * attempt under way got as far as joining its point. */
 static wifi_avoided_t s_avoided;
 static atomic_bool    s_joined_point;
-/* Points of the network left to try after the one of the attempt under way. */
+/* Points of the network left to try after the one of the attempt under way: connect() sets them
+ * for its attempt, a disconnect reads them, the join clears them. */
 static atomic_int s_points_untried;
 
 static void on_station_joined(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -111,6 +112,8 @@ static void on_station_joined(void *arg, esp_event_base_t base, int32_t id, void
     (void)id;
     (void)data;
     atomic_store(&s_joined_point, true);
+    /* The attempt under way is over: a loss after it must not take its untried points for its own. */
+    atomic_store(&s_points_untried, 0);
 }
 
 #define SEARCH_POINTS_MAX 8
@@ -213,8 +216,8 @@ static void on_station_disconnected(void *arg, esp_event_base_t base, int32_t id
         s_is_looking_in_one_place = false;
         s_found_at.is_known = false;
     }
-    post(is_refused && atomic_exchange(&s_points_untried, 0) > 0 ? WIFI_EVENT_POINT_REFUSED
-                                                                 : WIFI_EVENT_DISCONNECTED);
+    post(is_refused && atomic_load(&s_points_untried) > 0 ? WIFI_EVENT_POINT_REFUSED
+                                                          : WIFI_EVENT_DISCONNECTED);
 }
 
 /* The station has started: a connect request is accepted only from now on. */

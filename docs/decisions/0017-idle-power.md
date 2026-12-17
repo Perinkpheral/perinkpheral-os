@@ -25,8 +25,11 @@ Current consumption cannot be measured: the device is in its case.
    processor frequency is 40 MHz (the crystal). The main event loop and the poller hold
    a `CPU_FREQ_MAX` lock (`power_work_begin()`/`power_work_end()`) while they work and
    release it while they wait for an event or a recheck, and during a panel refresh.
-   The radio (`APB_FREQ_MAX`, 80 MHz) and the panel's SPI raise the frequency with their
-   own locks. Without the lock the processor does not slow down.
+   The radio raises the frequency through the `APB_FREQ_MAX` (80 MHz) lock the ESP-IDF
+   Wi-Fi driver holds while it is on. The panel's refresh has no lock of its own and
+   runs at the idle frequency: over SPI2 the transfer is DMA and the CPU waits, the
+   controller's clock does not depend on the processor's. Without the lock the processor
+   does not slow down.
 3. Light sleep during BUSY waits is not adopted (see Evidence).
 
 ## Evidence
@@ -70,6 +73,10 @@ Light sleep during BUSY (study, not built):
 ## Consequences
 
 - The panel's awake window and the chip's awake time after a data refresh are gone.
+- A panel refresh runs at the idle frequency. Over SPI2 nothing is lost (DMA, the CPU
+  waits); on the hand-clocked fallback the bytes take several times longer while power
+  saving - the NOP waits and the driver's code run at a quarter of the speed - still
+  within the controller's timings.
 - Code that runs outside the main event loop and the poller runs at 40 MHz while power
   saving: the button task, timers, Wi-Fi tasks (80 MHz with the radio).
 - Host tests: `test_refresh_policy`, `test_display`, `test_power`.

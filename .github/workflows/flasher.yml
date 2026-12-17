@@ -55,7 +55,7 @@ jobs:
       - name: Name the Pages artifact
         id: artifact
         run: echo "name=flasher-pages-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           name: ${{ steps.artifact.outputs.name }}
           path: site
@@ -71,7 +71,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         with:
           # Retrying only deployment reuses the successful build's artifact name.
           artifact_name: ${{ needs.site.outputs.artifact_name }}

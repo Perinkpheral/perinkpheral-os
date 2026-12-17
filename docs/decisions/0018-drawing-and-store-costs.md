@@ -145,9 +145,9 @@ every pixel it answered, and `map_pixel_cell` divides 64-bit numbers there; the 
 `(2 px + 1) * whole + (2 px + 1) * part / w`, with `whole` and `part` the quotient and
 remainder of `CELLS_ACROSS / 2` by the width (the rows likewise, by the height), worked
 out once a map. It equals the 64-bit quotient for every size from 1 to 4096 and every
-pixel from `-size` to `2 * size`: 25,171,968 values compared. `test_map` checks the world at
-seven sizes against `map_pixel_cell` pixel for pixel; `bench_map`'s six views are the same
-bytes.
+pixel from `-size` to `2 * size`: `test_map`'s `test_world_division` holds the identity
+against `map_pixel_cell` over that whole domain. `test_map` checks the world at many sizes
+against `map_pixel_cell` pixel for pixel; `bench_map`'s six views are the same bytes.
 
 The same frame took 354-370 ms of `app_on_draw()` on the device, `gfx`, `map` and `wasm3`
 at `-O2`, over seven frames with the map in two runs. A run timed with the cycle counter
