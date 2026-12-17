@@ -342,6 +342,49 @@ static void test_picture(void)
     CHECK(gfx_get(&g, 12, 6) && gfx_get(&g, 13, 7) && !gfx_get(&g, 10, 6));
 }
 
+/* The picture's runs go out as rectangles; every inked pixel comes out as gfx_pixel would put
+ * it, at any whole scale, past the buffer's edge included. */
+static void test_picture_as_pixels(void)
+{
+    enum { SURFACE_W = 64, SURFACE_H = 48, PICTURE_W = 37, PICTURE_H = 23 };
+    static uint8_t picture[GFX_PICTURE_HEADER + PICTURE_H * (PICTURE_W + 7) / 8];
+    static uint8_t filled[SURFACE_W / 8 * SURFACE_H], drawn[SURFACE_W / 8 * SURFACE_H];
+    picture[0] = PICTURE_W;
+    picture[1] = PICTURE_H;
+    uint8_t *bits = picture + GFX_PICTURE_HEADER;
+    uint32_t state = 3;
+    for (int turn = 0; turn < 3000; turn++) {
+        for (size_t i = 0; i < sizeof picture - GFX_PICTURE_HEADER; i++) {
+            state = state * 1103515245u + 12345u;
+            bits[i] = (uint8_t)(state >> 16);
+        }
+        state = state * 1103515245u + 12345u;
+        memset(filled, (int)(state >> 20), sizeof filled);
+        memcpy(drawn, filled, sizeof drawn);
+        gfx_t whole_a, whole_b;
+        gfx_init(&whole_a, filled, SURFACE_W, SURFACE_H);
+        gfx_init(&whole_b, drawn, SURFACE_W, SURFACE_H);
+        int cell = 1 + (int)(state / 91 % 4);
+        state = state * 1103515245u + 12345u;
+        int  x = (int)(state % (SURFACE_W + 40)) - 20, y = (int)(state / 64 % (SURFACE_H + 30)) - 15;
+        bool black = (state >> 13) & 1;
+        gfx_draw_picture(&whole_a, x, y, picture, cell, black);
+        for (int row = 0; row < PICTURE_H; row++) {
+            for (int column = 0; column < PICTURE_W; column++) {
+                if ((bits[row * gfx_row_bytes(PICTURE_W) + column / 8] & gfx_bit_of(column)) == 0) {
+                    continue;
+                }
+                for (int dy = 0; dy < cell; dy++) {
+                    for (int dx = 0; dx < cell; dx++) {
+                        gfx_pixel(&whole_b, x + column * cell + dx, y + row * cell + dy, black);
+                    }
+                }
+            }
+        }
+        CHECK(memcmp(filled, drawn, sizeof filled) == 0);
+    }
+}
+
 /* Russian is drawn in Latin letters, and so is a careful typist's punctuation. */
 static void test_in_latin(void)
 {
@@ -824,6 +867,7 @@ int main(void)
     test_icons();
     test_digits_in_columns();
     test_picture();
+    test_picture_as_pixels();
     test_degree_sign();
     test_in_latin();
     test_text_cut();
