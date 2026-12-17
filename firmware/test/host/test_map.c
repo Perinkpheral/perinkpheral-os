@@ -452,10 +452,21 @@ static void test_coast_by_bytes(void)
 /* The world is exact at any size: the drawing's own arithmetic against map_pixel_cell's. */
 static void test_world_sizes(void)
 {
-    static uint8_t   expected_bits[sizeof bits];
-    static const int SIZES[][2] = { { 400, 260 }, { 400, 300 }, { 399, 257 }, { 251, 173 },
-                                    { 97, 61 },   { 13, 7 },    { 1, 1 } };
-    gfx_t            reference;
+    static uint8_t expected_bits[sizeof bits];
+    /* The division's boundaries and the small range, a row at a time; the largest height for the
+     * rows' own division. The whole domain is test_world_division's. */
+    static const int SIZES[][2] = {
+        { 400, 260 }, { 400, 300 }, { 399, 257 }, { 251, 173 }, { 97, 61 },   { 13, 7 },   { 1, 1 },
+        { 2, 3 },     { 3, 2 },     { 4, 5 },     { 5, 4 },     { 6, 7 },     { 7, 6 },    { 8, 3 },
+        { 9, 2 },     { 10, 5 },    { 11, 7 },    { 12, 3 },    { 15, 2 },    { 16, 5 },   { 17, 7 },
+        { 23, 3 },    { 24, 5 },    { 25, 3 },    { 27, 5 },    { 31, 7 },    { 32, 3 },   { 33, 5 },
+        { 47, 7 },    { 63, 3 },    { 64, 5 },    { 65, 7 },    { 75, 3 },    { 81, 5 },   { 100, 3 },
+        { 127, 5 },   { 128, 7 },   { 129, 3 },   { 135, 3 },   { 162, 5 },   { 191, 5 },  { 192, 7 },
+        { 193, 3 },   { 225, 3 },   { 240, 5 },   { 255, 5 },   { 256, 7 },   { 257, 3 },  { 300, 5 },
+        { 383, 5 },   { 399, 7 },   { 400, 3 },   { 399, 300 }, { 251, 300 }, { 97, 300 }, { 64, 300 },
+        { 7, 300 },   { 3, 300 },   { 1, 300 },
+    };
+    gfx_t reference;
     gfx_init(&reference, expected_bits, SCREEN_W, SCREEN_H);
     for (size_t index = 0; index < sizeof SIZES / sizeof SIZES[0]; index++) {
         map_view_t view = { .w = SIZES[index][0], .h = SIZES[index][1], .projection = MAP_WORLD, .land = 16 };
@@ -473,6 +484,35 @@ static void test_world_sizes(void)
         }
         CHECK(differ == 0);
     }
+}
+
+/* The drawing answers a world pixel's cell without a 64-bit division: whole + part / size, the
+ * quotient and remainder of half (the rows, a quarter) of the world's cells by the size. The
+ * identity holds for every size and every pixel around the view, negative ones included (C
+ * truncates both ways); the drawing itself only sees a view's own sizes and pixels, held by
+ * test_world_sizes, and this holds the arithmetic over the whole documented domain (decision
+ * 0018). */
+static void test_world_division(void)
+{
+    map_frame_t frame = { 0 };
+    int         differ = 0;
+    for (int32_t size = 1; size <= 4096; size++) {
+        map_view_t view = { .w = size, .h = size, .projection = MAP_WORLD, .land = 16 };
+        int32_t    col_whole = (MAP_LAND_WIDTH << MAP_CELL_FRACTION_BITS) / 2 / size;
+        int32_t    col_part = (MAP_LAND_WIDTH << MAP_CELL_FRACTION_BITS) / 2 % size;
+        int32_t    row_whole = (MAP_LAND_WIDTH << MAP_CELL_FRACTION_BITS) / 4 / size;
+        int32_t    row_part = (MAP_LAND_WIDTH << MAP_CELL_FRACTION_BITS) / 4 % size;
+        for (int32_t p = -size; p <= 2 * size; p++) {
+            int32_t across = 2 * p + 1, row, col;
+            map_pixel_cell(&view, &frame, p, p, &row, &col);
+            differ += across * col_whole + across * col_part / size != col ||
+                      across * row_whole + across * row_part / size != row;
+        }
+    }
+    if (differ) {
+        printf("world division: %d cells differ\n", differ);
+    }
+    CHECK(differ == 0);
 }
 
 /* Where interpolation changes the land colour, the exact coast must pass within a tenth
@@ -764,6 +804,7 @@ int main(void)
     test_points();
     test_validation();
     test_world_sizes();
+    test_world_division();
     test_coast_by_bytes();
     test_render();
     test_render_clipped();
