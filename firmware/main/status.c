@@ -27,15 +27,16 @@ static status_t          s_last_reported; /* last reported to the host */
 static int               s_signal_bars;   /* shown last; SIGNAL_BARS_NONE: none since the connection */
 
 /* The bars of the connection icon. Online, the signal is read (the driver keeps it, the
- * radio sends nothing for it) and moves the bars past the hysteresis. With the radio asleep
- * the bars of the last connection stay, or every poll would redraw the header twice. With
- * no connection the icon is struck through and the bars are dropped. */
+ * radio sends nothing for it) and moves the bars past the hysteresis. With the radio asleep,
+ * and while a wake joins the network again, the bars of the last connection stay: dropped
+ * at every wake, the hysteresis would start anew on every poll. A failed attempt or a lost
+ * connection (connection_known cleared) drops them; the icon is struck through then. */
 static int signal_bars(const wifi_status_t *wifi)
 {
     int rssi;
     if (!wifi->is_radio_off && wifi->phase == WIFI_PHASE_ONLINE && wifi_signal(&rssi)) {
         s_signal_bars = signal_bars_next(s_signal_bars, rssi);
-    } else if (!wifi->is_radio_off || !wifi->was_reached) {
+    } else if (!wifi->connection_known) {
         s_signal_bars = SIGNAL_BARS_NONE;
     }
     return s_signal_bars != SIGNAL_BARS_NONE ? s_signal_bars : SIGNAL_BARS_FULL;

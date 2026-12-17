@@ -6,7 +6,7 @@ the previous release. Notes appear on GitHub, in the flasher and on the device's
 
 ## 0.5.0
 
-- The header's Wi-Fi icon shows the signal of the access point in one to three bars: three at -67 dBm and above, two down to -77 dBm, one below. A bar changes only when the signal is 4 dB past the boundary, so a signal on a boundary does not refresh the panel. The signal is read when the header is drawn; nothing is woken for it. With the radio asleep the last bars stay; without a network the icon is struck through as before.
+- The header's Wi-Fi icon shows the signal of the access point in one to three bars: three at -67 dBm and above, two down to -77 dBm, one below. A bar changes only when the signal is 6 dB past the boundary, so a signal on a boundary does not refresh the panel. The signal is read when the header is drawn; nothing is woken for it. With the radio asleep the last bars stay; without a network the icon is struck through as before.
 - Two icons for applications: `HOST_ICON_SIGNAL_LOW` (one bar) and `HOST_ICON_SIGNAL_MEDIUM` (two bars), beside `HOST_ICON_SIGNAL` (three). An application that draws them declares firmware 0.5.0 as its minimum.
 
 ## 0.4.4

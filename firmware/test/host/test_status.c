@@ -114,7 +114,7 @@ static void test_signal_bars(wifi_plan_t *plan)
     signal_dbm = -70; /* within the margin of the boundary at -67 */
     status_check();
     CHECK(read_bars() == 3 && changes == before);
-    signal_dbm = -72;
+    signal_dbm = -74;
     status_check();
     CHECK(read_bars() == 2 && changes == before + 1);
     signal_dbm = -90;
@@ -126,18 +126,29 @@ static void test_signal_bars(wifi_plan_t *plan)
     CHECK(read_bars() == 1 && changes == before + 2);
     wifi_status_update(&network, plan->phase, false);
 
+    /* A wake joins again: the bars of the last connection stay, and the hysteresis with
+     * them. */
+    wifi_status_update(&network, plan->phase, true);
+    begin_attempt(plan, 1500);
+    status_check();
+    receive_address(plan, 1600);
+    signal_dbm = -76; /* past the boundary at -77, within its margin */
+    status_check();
+    CHECK(read_bars() == 1 && changes == before + 4);
+
     wifi_plan_step(plan, WIFI_EVENT_DISCONNECTED, 2000);
+    wifi_status_lost(&network); /* as the Wi-Fi task does on a disconnect */
     wifi_status_update(&network, plan->phase, false);
     status_check();
-    CHECK(read_bars() == 3 && changes == before + 3);
+    CHECK(read_bars() == 3 && changes == before + 5);
     signal_dbm = -70; /* a new connection takes the signal as it is */
     begin_attempt(plan, 3000);
     receive_address(plan, 4000);
     status_check();
-    CHECK(read_bars() == 2 && changes == before + 4);
+    CHECK(read_bars() == 2 && changes == before + 6);
     signal_dbm = -50;
     status_check();
-    CHECK(read_bars() == 3 && changes == before + 5);
+    CHECK(read_bars() == 3 && changes == before + 7);
 }
 
 static void test_network_up_generation(void)

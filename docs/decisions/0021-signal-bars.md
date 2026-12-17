@@ -29,16 +29,17 @@ point's signal. Constraints:
 
   -67 dBm is the level commonly planned for calls and video in Wi-Fi survey practice;
   association becomes unreliable near -90 dBm.
-- Hysteresis: a bar changes only when the signal is 4 dB past the boundary (a dead band
-  of 8 dB around each boundary). The first reading after a connection sets the bars
+- Hysteresis: a bar changes only when the signal is 6 dB past the boundary (a dead band
+  of 12 dB around each boundary), the swing measured on a device at rest. The first reading after a connection sets the bars
   without the margin.
 - The signal is read where the header's status is already read: on every header draw
   and on every status check (Wi-Fi events, the date deadline). Nothing is scheduled for
   it. In the date mode the bars may stay older than the signal until the next draw.
-- Radio asleep (power saving): the bars of the last connection stay. Dropping them to
-  three would redraw the header twice on every poll.
-- No connection: the struck icon with three bars; the kept bars are dropped and the next
-  connection starts anew.
+- Radio asleep (power saving), and a wake joining the network again: the bars of the
+  last connection stay. Dropped at sleep, they would redraw the header twice on every
+  poll; dropped at a wake, the first reading of every poll would skip the hysteresis.
+- No connection (a failed attempt or a lost connection): the struck icon with three
+  bars; the kept bars are dropped and the next connection starts anew.
 - Icons: `HOST_ICON_SIGNAL_LOW` and `HOST_ICON_SIGNAL_MEDIUM` appended to ABI 3 with
   `HOST_SINCE` 0.5.0. A missing bar is drawn as a stub of one line on the baseline: the
   icon keeps the width and the baseline of the full one, so the header's text does not
@@ -52,8 +53,14 @@ point's signal. Constraints:
 - Host tests: `test_signal_bars`, `test_status`, `test_scenes`.
 - Simulator scenario `firmware/test/sim/signal-bars`: three, two and one bar, and both
   margins; pictures inspected.
-- No device measurement: the RSSI swing of a device at rest on the bench has not been
-  recorded, and the 4 dB margin is an estimate.
+- Device at rest, firmware 0.4.5, `GET /api/status` every 2 s for 10 minutes on
+  2026-12-17: 261 readings, RSSI -72 to -60 dBm, mean -65.0 dBm, near the boundary at
+  -67 dBm. Distribution: -72 (2), -69 (1), -68 (4), -67 (17), -66 (72), -65 (79), -64
+  (49), -63 (19), -62 (14), -61 (3), -60 (1).
+- The readings replayed through `signal_bars_next()`: bar changes in 10 minutes were 12
+  with no margin, 4 with a margin of 2 to 4 dB, 0 with 5 or 6 dB. 6 dB was taken: the
+  lowest reading sat at the edge of 5 dB.
+- One device, one access point, one sitting; the swing elsewhere is unmeasured.
 
 ## Consequences
 
@@ -63,5 +70,6 @@ point's signal. Constraints:
 
 ## Reopen when
 
-- A bench log shows the signal of a device at rest swinging more than 8 dB, or the bars
+- A log of a device at rest shows the signal swinging more than 12 dB, or the bars
   changing more than a few times a day.
+- The bars lag a real change of the signal noticeably: the margin may be too wide.
