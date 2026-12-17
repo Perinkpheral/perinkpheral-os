@@ -1,0 +1,19 @@
+{
+  "app": "sdk/apps/hello",
+  "at": 1794832230,
+  "tz": "Europe/Moscow",
+  "steps": [
+    "shot unmeasured",
+    "signal -50",
+    "signal -70",
+    "shot three-within-margin",
+    "signal -72",
+    "shot two",
+    "signal -90",
+    "shot one",
+    "signal -76",
+    "shot one-within-margin",
+    "signal -50",
+    "shot three"
+  ]
+}

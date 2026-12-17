@@ -38,7 +38,8 @@ import javax.imageio.ImageIO
  *
  * A step is `wait <seconds>`, `press <keys>` (1-4, 1L-4L, each waited for on the panel),
  * `forward <seconds>` (advances the simulator's clock), `brownout` (a brownout reset, as an
- * empty battery causes; waited for on the panel) or `shot <name>`: the frame is compared
+ * empty battery causes; waited for on the panel), `signal <dBm>` (the access point's signal;
+ * a change of the header's bars is waited for on the panel) or `shot <name>`: the frame is compared
  * with <name>.png. A differing frame is written beside it as <name>.actual.png; --update
  * writes the expected pictures instead.
  *
@@ -212,6 +213,13 @@ class SimTest(private val root: File, private val builder: () -> AppBuilder) {
                             client.settledScreen(seen)
                         }
 
+                        "signal" -> {
+                            val seen = client.screen().number
+                            val answer = client.raw("/api/sim/signal?rssi=${words[1]}", "POST")
+                            requireCommand(step, answer)
+                            if (String(answer.body, Charsets.UTF_8).trim() == "changed") client.settledScreen(seen)
+                        }
+
                         "press" -> for (key in words.drop(1)) {
                             if (!Regex("[1-4][Ll]?").matches(key)) throw BuildError("a key is 1-4 or 1L-4L: $key")
                             val seen = client.screen().number
@@ -224,7 +232,7 @@ class SimTest(private val root: File, private val builder: () -> AppBuilder) {
                             shots++
                         }
 
-                        else -> throw BuildError("a step is wait, press, forward, brownout or shot: $step")
+                        else -> throw BuildError("a step is wait, press, forward, brownout, signal or shot: $step")
                     }
                 }
                 return shots
@@ -338,6 +346,9 @@ internal fun readScenario(file: File): Map<String, Any?> {
             "shot" -> words.size == 2 && Regex("[a-zA-Z0-9_-][a-zA-Z0-9_.-]*").matches(words[1])
 
             "brownout" -> words.size == 1
+
+            "signal" -> words.size == 2 && Regex("-?[0-9]{1,3}").matches(words[1]) &&
+                words[1].toInt() in -127..0
 
             else -> false
         }

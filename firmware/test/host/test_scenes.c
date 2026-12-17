@@ -607,12 +607,23 @@ static void test_header(void)
     header = header_compose(&kept, &now, when, sizeof when);
     CHECK_STR(header.right, "09:04");
 
-    /* Unknown time: nothing on the right; a lost network: the struck icon. */
+    /* The bars of the signal; none known counts as all three. */
+    now.signal_bars = 1;
+    CHECK(header_compose(&kept, &now, when, sizeof when).left_icon == GFX_ICON_SIGNAL_LOW);
+    now.signal_bars = 2;
+    CHECK(header_compose(&kept, &now, when, sizeof when).left_icon == GFX_ICON_SIGNAL_MEDIUM);
+    now.signal_bars = 3;
+    CHECK(header_compose(&kept, &now, when, sizeof when).left_icon == GFX_ICON_SIGNAL);
+
+    /* Unknown time: nothing on the right; a lost network: the struck icon, whatever the
+     * bars were. */
     now.time_known = false;
     now.network_ok = false;
+    now.signal_bars = 1;
     header = header_compose(&kept, &now, when, sizeof when);
     CHECK(header.right == NULL);
     CHECK(header.left_icon == GFX_ICON_NO_SIGNAL);
+    now.signal_bars = 0;
 
     /* The scene's text before the host's; a kept side before both. */
     now.time_known = true;

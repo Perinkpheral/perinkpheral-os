@@ -68,6 +68,7 @@
 #include "notifications.h"
 #include "low_battery.h"
 #include "scene.h"
+#include "signal_bars.h"
 #include "appconf.h"
 #include "header.h"
 #include "question_press.h"
@@ -455,6 +456,7 @@ typedef struct job {
 } job_t;
 
 static bool            s_network_connected = true;
+static int             s_signal_bars = SIGNAL_BARS_NONE; /* set by POST /api/sim/signal */
 static pthread_mutex_t s_jobs_lock = PTHREAD_MUTEX_INITIALIZER;
 static int             s_requests_waiting; /* of the application's own: HOST_HTTP_PENDING_MAX */
 static pthread_cond_t  s_jobs_waiting = PTHREAD_COND_INITIALIZER;
@@ -1194,6 +1196,9 @@ static void deliver_to_app(job_t *job)
         bool connected = job->status > 0;
         if (connected != s_network_connected) {
             s_network_connected = connected;
+            if (!connected) {
+                s_signal_bars = SIGNAL_BARS_NONE; /* as status.c: a new connection starts anew */
+            }
             wm_invalidate(&s_wm, WM_CHANGED_BY_DATA);
         }
     }
@@ -1948,6 +1953,7 @@ static void draw_header(gfx_t *surface, const scene_t *scene, void *context)
     time_t       now = (time_t)services_unix_time();
     header_now_t header_now = {
         .network_ok = s_network_connected,
+        .signal_bars = s_signal_bars,
         .time_known = now != 0,
         .shows_clock = s_options.clock,
         .scene_left = scene->header_left,
@@ -2533,6 +2539,33 @@ static void answer_brownout(int socket_fd, const request_t *request)
     start_after(LOW_BATTERY_BROWNOUT_RESET);
 }
 
+#define SIM_SIGNAL_MIN_DBM (-127) /* the least RSSI a driver reports */
+
+/* The signal of the access point, in dBm, as the device reads it while online: the header's
+ * bars follow it through the firmware's hysteresis. */
+static void answer_signal(int socket_fd, const request_t *request)
+{
+    char  value[16];
+    char *end = NULL;
+    long  rssi = query_value(request, "rssi", value, sizeof value) ? strtol(value, &end, 10) : 0;
+    if (end == NULL || end == value || *end != '\0' || rssi > 0 || rssi < SIM_SIGNAL_MIN_DBM) {
+        answer_text(socket_fd, 400, "rssi=<dBm>, -127 to 0");
+        return;
+    }
+    bool is_changed = false;
+    if (s_network_connected) {
+        int bars = signal_bars_next(s_signal_bars, (int)rssi);
+        /* None shown counts as three, as in header_compose(). */
+        int shown = s_signal_bars == SIGNAL_BARS_NONE ? SIGNAL_BARS_FULL : s_signal_bars;
+        is_changed = bars != shown;
+        s_signal_bars = bars;
+        if (is_changed) {
+            wm_invalidate(&s_wm, WM_CHANGED_BY_DATA);
+        }
+    }
+    answer_text(socket_fd, 200, is_changed ? "changed" : "kept");
+}
+
 static void answer_kv(int socket_fd, const request_t *request)
 {
     char name[PATH_BYTES];
@@ -2636,6 +2669,7 @@ static const struct {
     { SIM_POST, "/api/dev/restart", answer_restart }, { SIM_POST, "/api/dev/kv", answer_kv },
     { SIM_POST, "/api/sim/intent", answer_intent },   { SIM_POST, "/api/sim/alarm", answer_alarm },
     { SIM_POST, "/api/sim/forward", answer_forward }, { SIM_POST, "/api/sim/brownout", answer_brownout },
+    { SIM_POST, "/api/sim/signal", answer_signal },
 };
 
 static void handle(int socket_fd, const request_t *request)

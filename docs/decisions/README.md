@@ -59,3 +59,4 @@ and exclude machine-specific paths and secrets. KiB means 1,024 bytes; KB means
 | [0018](0018-drawing-and-store-costs.md) | Drawing by bytes, a shorter fit, no census for a value that does not grow; the map's cost | 2026-12-16 | accepted |
 | [0019](0019-panel-waits.md) | Panel reset and sleep waits counted from the controller's last work | 2026-12-16 | accepted |
 | [0020](0020-speed-built-drawing-and-interpreter.md) | Drawing, the map and the interpreter built for speed; flash in QIO, the whole firmware and applications for speed not adopted | 2026-12-16 | accepted |
+| [0021](0021-signal-bars.md) | Signal bars in the header's Wi-Fi icon, with hysteresis | 2026-12-17 | accepted |

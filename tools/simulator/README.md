@@ -61,6 +61,7 @@ Network rules follow the firmware (`app_manifest_is_same_host`,
 | `POST /api/sim/intent?kind=started\|time_changed\|network_up\|installed\|updated` | `started`, `time_changed` and `network_up` need the manifest subscription; `installed` and `updated` call the lifecycle handlers without one |
 | `POST /api/sim/alarm?id=N` | alarm N fires now |
 | `POST /api/sim/forward?seconds=N` | the clock and every deadline move forward |
+| `POST /api/sim/signal?rssi=N` | the access point's signal in dBm (-127 to 0); the header's bars follow it as on the device; answers `changed` or `kept` |
 
 ## Mocks
 

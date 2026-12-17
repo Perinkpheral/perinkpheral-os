@@ -17,7 +17,7 @@
 
 #define MARGIN 16
 
-/* The connection icon: three bars growing to the right on an 11 x 11 canvas of 2 px
+/* The connection icon: up to three bars growing to the right on an 11 x 11 canvas of 2 px
  * cells. */
 #define ICON_CELL          2
 #define HEADER_BASELINE    30
@@ -25,13 +25,20 @@
 #define HEADER_TEXTS_GAP   14 /* minimum between the two texts: one character */
 #define HEADER_TEXT_BUFFER 96
 
+/* The icon whose ink places `icon`: the connection icon with fewer bars stands where the
+ * full one does, and does not move up and down as the signal changes. */
+static int placed_as(int icon)
+{
+    return icon == GFX_ICON_SIGNAL_LOW || icon == GFX_ICON_SIGNAL_MEDIUM ? GFX_ICON_SIGNAL : icon;
+}
+
 /* Draws a header icon positioned by its ink, not its canvas: the ink starts (or, with
  * `from_right`, ends) at `edge` and is centred on the capitals' height. Returns the ink
  * width. */
 static int header_icon(gfx_t *g, int icon, int edge, bool from_right)
 {
     gfx_icon_ink_t ink;
-    if (!gfx_icon_ink((gfx_icon_id_t)icon, ICON_CELL, &ink)) {
+    if (!gfx_icon_ink((gfx_icon_id_t)placed_as(icon), ICON_CELL, &ink)) {
         return 0;
     }
     int width = ink.last_x - ink.first_x + 1;

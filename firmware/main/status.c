@@ -18,11 +18,28 @@
 #include "events.h"
 #include "settings.h"
 #include "net_time.h"
+#include "signal_bars.h"
 #include "wifi.h"
 #include "units.h"
 
 static SemaphoreHandle_t s_lock;
 static status_t          s_last_reported; /* last reported to the host */
+static int               s_signal_bars;   /* shown last; SIGNAL_BARS_NONE: none since the connection */
+
+/* The bars of the connection icon. Online, the signal is read (the driver keeps it, the
+ * radio sends nothing for it) and moves the bars past the hysteresis. With the radio asleep
+ * the bars of the last connection stay, or every poll would redraw the header twice. With
+ * no connection the icon is struck through and the bars are dropped. */
+static int signal_bars(const wifi_status_t *wifi)
+{
+    int rssi;
+    if (!wifi->is_radio_off && wifi->phase == WIFI_PHASE_ONLINE && wifi_signal(&rssi)) {
+        s_signal_bars = signal_bars_next(s_signal_bars, rssi);
+    } else if (!wifi->is_radio_off || !wifi->was_reached) {
+        s_signal_bars = SIGNAL_BARS_NONE;
+    }
+    return s_signal_bars != SIGNAL_BARS_NONE ? s_signal_bars : SIGNAL_BARS_FULL;
+}
 
 /* True when the user chose the clock in place of the date. */
 static bool shows_clock(void)
@@ -39,6 +56,14 @@ void status_read(status_t *status)
     wifi_status_t wifi;
     wifi_get_status(&wifi);
     status->wifi_connected = wifi.is_radio_off ? wifi.was_reached : wifi.phase == WIFI_PHASE_ONLINE;
+    /* The main event loop and the Wi-Fi task both read; the lock exists from status_start(). */
+    if (s_lock != NULL) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        status->signal_bars = signal_bars(&wifi);
+        xSemaphoreGive(s_lock);
+    } else {
+        status->signal_bars = SIGNAL_BARS_FULL;
+    }
     status->date_known = net_time_is_known();
     status->shows_clock = shows_clock();
     if (status->date_known) {
@@ -47,12 +72,15 @@ void status_read(status_t *status)
     }
 }
 
-/* True when the header content differs: network, time known, clock or date, and the
- * minute or day shown. */
+/* True when the header content differs: network and its bars, time known, clock or date,
+ * and the minute or day shown. */
 static bool header_differs(const status_t *one, const status_t *other)
 {
     if (one->wifi_connected != other->wifi_connected || one->date_known != other->date_known ||
         one->shows_clock != other->shows_clock) {
+        return true;
+    }
+    if (one->wifi_connected && one->signal_bars != other->signal_bars) {
         return true;
     }
     if (!one->date_known) {

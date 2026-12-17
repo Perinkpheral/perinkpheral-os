@@ -1225,8 +1225,8 @@ Meaning
 HOST_ICON_SIGNAL
 =
 
-<span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons.png" style="left:-16px;top:-67px" alt=""></span>connected
-<span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons.png" style="left:-16px;top:-67px" alt=""></span>подключено
+<span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons.png" style="left:-16px;top:-67px" alt=""></span>connected; strong signal
+<span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons.png" style="left:-16px;top:-67px" alt=""></span>подключено; сильный сигнал
 
 HOST_ICON_NO_SIGNAL
 =
@@ -1534,8 +1534,20 @@ HOST_ICON_CUBE
 <span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons-air.png" style="left:-244px;top:-117px" alt=""></span>box, volume, chamber
 <span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons-air.png" style="left:-244px;top:-117px" alt=""></span>коробка, объём, камера
 
-All icons listed here belong to the ABI 3 baseline. An icon added later needs an explicit firmware minimum in the manifest: the build cannot detect icon constants from WebAssembly imports.
-Все перечисленные значки входят в базовую версию ABI 3. Для значка, добавленного позже, нужен явный минимум прошивки в манифесте: сборка не может определить константы значков по импортам WebAssembly.
+HOST_ICON_SIGNAL_LOW
+=
+
+<span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons-air.png" style="left:-320px;top:-117px" alt=""></span>weak signal
+<span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons-air.png" style="left:-320px;top:-117px" alt=""></span>слабый сигнал
+
+HOST_ICON_SIGNAL_MEDIUM
+=
+
+<span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons-air.png" style="left:-16px;top:-167px" alt=""></span>medium signal
+<span class="icon-sample"><img src="{{ROOT}}/docs/guide/source/screens/icons-air.png" style="left:-16px;top:-167px" alt=""></span>средний сигнал
+
+The icons up to HOST_ICON_CUBE belong to the ABI 3 baseline. HOST_ICON_SIGNAL_LOW and HOST_ICON_SIGNAL_MEDIUM need firmware 0.5.0; older firmware returns HOST_ERR_ARGUMENT for them. An icon added later needs an explicit firmware minimum in the manifest: the build cannot detect icon constants from WebAssembly imports.
+Значки до HOST_ICON_CUBE входят в базовую версию ABI 3. HOST_ICON_SIGNAL_LOW и HOST_ICON_SIGNAL_MEDIUM требуют прошивки 0.5.0; более старая прошивка возвращает для них HOST_ERR_ARGUMENT. Для значка, добавленного позже, нужен явный минимум прошивки в манифесте: сборка не может определить константы значков по импортам WebAssembly.
 
 Perinkpheral OS's own icons at cell sizes of 2 and 4 pixels
 Собственные значки Perinkpheral OS при клетке 2 и 4 пикселя
@@ -1543,8 +1555,8 @@ Perinkpheral OS's own icons at cell sizes of 2 and 4 pixels
 The weather, the things of a home and the sky at cell sizes of 2 and 4 pixels
 Значки погоды, дома и неба с клеткой 2 и 4 пикселя
 
-Air quality, layers, progress and cube icons at cell sizes of 2 and 4 pixels
-Значки качества воздуха, слоёв, прогресса и куба с клеткой 2 и 4 пикселя
+Air quality, layers, progress, cube and signal level icons at cell sizes of 2 and 4 pixels
+Значки качества воздуха, слоёв, прогресса, куба и уровня сигнала с клеткой 2 и 4 пикселя
 
 pictures/things.txt
 =
@@ -4732,8 +4744,8 @@ Each cell shows the measured value for Departure Mono, then for Jersey. Font met
 The width depends on the option used, so measure text before placing it.
 Ширина зависит от выбранного варианта, поэтому измеряйте текст перед размещением.
 
-Perinkpheral OS has 52 built-in icons: its own, weather, things of a home, the sky, air quality, 3D printing, progress and volumes. Each icon is drawn on an 11 x 11 grid, many also on 22 and 44 cells. Use them before drawing your own.
-В Perinkpheral OS 52 встроенных значка: системные, погода, домашние предметы, небо, качество воздуха, 3D-печать, прогресс и объёмы. Каждый значок нарисован на сетке 11 x 11, многие — также на 22 и 44 клетках. Используйте их, прежде чем рисовать свои.
+Perinkpheral OS has 54 built-in icons: its own, weather, things of a home, the sky, air quality, 3D printing, progress, volumes and signal levels. Each icon is drawn on an 11 x 11 grid, many also on 22 and 44 cells. Use them before drawing your own.
+В Perinkpheral OS 54 встроенных значка: системные, погода, домашние предметы, небо, качество воздуха, 3D-печать, прогресс, объёмы и уровни сигнала. Каждый значок нарисован на сетке 11 x 11, многие — также на 22 и 44 клетках. Используйте их, прежде чем рисовать свои.
 
 Put the application's own pictures in <code>pictures/</code>: PNG, PBM or text. A text file holds rows of <code>#</code> (ink) and <code>.</code> (paper) and can contain several named pictures:
 Собственные картинки приложения кладите в <code>pictures/</code>: PNG, PBM или текст. Текстовый файл содержит строки из <code>#</code> (чернила) и <code>.</code> (бумага) и может включать несколько именованных картинок:

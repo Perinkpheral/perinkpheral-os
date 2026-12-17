@@ -205,7 +205,11 @@ HOST_IMPORT(gfx_draw_bitmap_file,
 #define HOST_ICON_LAYERS         49
 #define HOST_ICON_PROGRESS       50
 #define HOST_ICON_CUBE           51
-#define HOST_ICON_COUNT          52
+#define HOST_ICON_SIGNAL_LOW     52 /* one bar of three; SIGNAL is all three */
+#define HOST_ICON_SIGNAL_MEDIUM  53 /* two bars of three */
+#define HOST_ICON_COUNT          54
+#define HOST_SINCE_HOST_ICON_SIGNAL_LOW    "0.5.0"
+#define HOST_SINCE_HOST_ICON_SIGNAL_MEDIUM "0.5.0"
 #define HOST_ICON_NONE           (-1) /* where an icon is optional: none */
 #define HOST_ICON_CELLS          11
 #define HOST_ICON_CELL_MAX       16
