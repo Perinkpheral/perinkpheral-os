@@ -700,9 +700,10 @@ function wireTileDrag(box, have) {
       if (before) best.before(drag.gap); else best.after(drag.gap);
     }
   });
-  const end = () => {
+  const finish = apply => {
     if (!drag) return;
-    if (drag.started) {
+    /* A cancelled gesture leaves the order as it was; a release drops the tile at the gap. */
+    if (drag.started && apply) {
       /* The tile after the gap is what the dragged tile lands before; the other tiles stand as installed lists them. */
       let next = drag.gap.nextElementSibling;
       while (next === box) next = next.nextElementSibling;
@@ -718,8 +719,8 @@ function wireTileDrag(box, have) {
     document.body.classList.remove("dragging");
     drag = null;
   };
-  box.addEventListener("pointerup", end);
-  box.addEventListener("pointercancel", end);
+  box.addEventListener("pointerup", () => finish(true));
+  box.addEventListener("pointercancel", () => finish(false));
 }
 
 async function startSorting() {
@@ -735,6 +736,8 @@ async function startSorting() {
   } finally {
     button.disabled = false;
   }
+  /* The device lists applications by title; the drag starts from the menu's order. */
+  installed = inMenuOrder(installed);
   sorting = true;
   drawTiles();
 }
@@ -775,6 +778,7 @@ function drawTiles() {
   const tiles = list.map(have => tile(have, offered.find(offer => offer.app.name === have.name)));
   if (sorting) list.forEach((have, at) => wireTileDrag(tiles[at], have));
   byId("sort-apps").setAttribute("aria-pressed", String(sorting));
+  byId("tiles").classList.toggle("sorting", sorting);
   if (stateOf("apps") !== "ready") sayState(byId("tiles"), stateOf("apps"), loadApps);
   else if (!tiles.length) sayState(byId("tiles"), "empty");
   else byId("tiles").replaceChildren(...tiles);
@@ -816,6 +820,8 @@ byId("auto-update-apps").addEventListener("click", async () => {
  * settings belongs to the catalog and is asked afterwards (the device takes half a second).
  * `andRemoved`: false at start, where the catalog's reading asks when done. */
 async function loadApps(andRemoved = true, options) {
+  /* A fresh list ends the sort session: the draft was built on the old one. */
+  sorting = false;
   try {
     installed = await reading("apps", () => ask("/api/apps", options));
   } finally {

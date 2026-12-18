@@ -191,13 +191,15 @@ int main(void)
     CHECK(!strcmp(s_entries[0].name, "alpha") && !strcmp(s_entries[1].name, "beta") &&
           !strcmp(s_entries[2].name, "sys.settings"));
     CHECK(!strcmp(saved_order, "alpha\nbeta\nsys.settings\n"));
-    /* Not the set: one name short, a name twice, a name unknown. */
+    /* Not the set: one name short, a name twice, a name unknown, a null name. */
     const char *shorter[] = { "alpha" };
     const char *twice[] = { "alpha", "alpha" };
     const char *unknown[] = { "alpha", "gamma" };
+    const char *missing[] = { "alpha", NULL };
     CHECK(launcher_reorder_apps(shorter, 1) == LAUNCHER_ORDER_NOT_A_SET);
     CHECK(launcher_reorder_apps(twice, 2) == LAUNCHER_ORDER_NOT_A_SET);
     CHECK(launcher_reorder_apps(unknown, 2) == LAUNCHER_ORDER_NOT_A_SET);
+    CHECK(launcher_reorder_apps(missing, 2) == LAUNCHER_ORDER_NOT_A_SET);
     CHECK(!strcmp(s_entries[0].name, "alpha") && !strcmp(s_entries[1].name, "beta") &&
           !strcmp(saved_order, "alpha\nbeta\nsys.settings\n"));
     /* A failed store leaves the menu as it was. */
@@ -220,6 +222,11 @@ int main(void)
     CHECK(launcher_reorder_apps(asked, 2) == LAUNCHER_ORDER_KEPT);
     CHECK(!strcmp(s_entries[0].name, "alpha") && !strcmp(s_entries[1].name, "sys.settings") &&
           !strcmp(s_entries[2].name, "beta"));
+    CHECK(!strcmp(saved_order, "alpha\nsys.settings\nbeta\n"));
+    /* A shorter order must not keep the tail a longer one left in the buffer. */
+    strcpy(s_order, "alpha\nbeta\ngamma\nsys.settings\nsys.about\n");
+    saved_order[0] = '\0';
+    CHECK(launcher_reorder_apps(asked, 2) == LAUNCHER_ORDER_KEPT);
     CHECK(!strcmp(saved_order, "alpha\nsys.settings\nbeta\n"));
 
     collide = true;
