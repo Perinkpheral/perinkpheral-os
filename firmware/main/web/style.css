@@ -254,6 +254,16 @@ button.icon > svg { overflow: visible; }
 .tile button.action { width: 100%; margin: 0; }
 .tile .action + .action { margin-top: .6rem; }
 .tile .tools { position: absolute; top: .6rem; right: .6rem; display: flex; gap: .2rem; }
+/* The sort pictogram by the heading: pressed while the tiles are dragged. */
+#sort-apps { margin-left: .8rem; vertical-align: middle; }
+#sort-apps[aria-pressed=true] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+#sort-apps[aria-pressed=true]:hover:not(:disabled) { transform: none; box-shadow: none; background: var(--ink); }
+.tiles.sorting .tile { cursor: grab; touch-action: none; }
+.tiles.sorting .tile:hover { transform: none; box-shadow: none; }
+.tile.dragging { position: fixed; z-index: 30; margin: 0; cursor: grabbing; box-shadow: 6px 6px 0 var(--ink);
+                 pointer-events: none; transition: none; }
+.tiles .gap { border: 2px dashed var(--ink); }
+body.dragging, body.dragging * { cursor: grabbing !important; }
 .picture { flex: none; }
 .picture.none { border: 1px solid var(--line); }
 /* The catalog: what the sources offer, in columns. */

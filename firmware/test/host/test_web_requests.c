@@ -985,6 +985,57 @@ static void test_app_queries_remove(void)
     unchanged();
 }
 
+static void test_order(void)
+{
+    /* OpenAPI /api/apps/order: the installed applications' names in the order the
+     * menu lists them; the device keeps them as the menu's order. */
+    reset_case();
+    request("/api/apps/order", HTTP_POST, NULL, "{\"order\":[\"beta\",\"alpha\"]}");
+    saved();
+    CHECK(ordered_count == 2 && !strcmp(ordered_names[0], "beta") && !strcmp(ordered_names[1], "alpha"));
+    /* Refused bodies never reach the store: the saved settings stay as they were. */
+    static const struct {
+        const char *body;
+        const char *problem;
+    } refused[] = {
+        { "", "Invalid request." },
+        { "{", "Invalid request." },
+        { "[]", "Invalid request." },
+        { "{\"order\":\"beta\"}", "Invalid request." },
+        { "{\"order\":[1]}", "Invalid request." },
+        { "{\"order\":[null]}", "Invalid request." },
+        { "{\"order\":[]}", "Invalid order." },
+        { "{\"order\":[\"beta\"]}", "Invalid order." },
+        { "{\"order\":[\"beta\",\"beta\"]}", "Invalid order." },
+        { "{\"order\":[\"beta\",\"gamma\"]}", "Invalid order." },
+        { "{\"order\":[\"beta\",\"alpha\",\"gamma\"]}", "Invalid order." },
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        reset_case();
+        request("/api/apps/order", HTTP_POST, NULL, refused[i].body);
+        error("400 Bad Request", refused[i].problem);
+        unchanged();
+    }
+    /* A body past the limit is refused before parsing. */
+    char large[1200];
+    snprintf(large, sizeof large, "{\"order\":[\"%*s\"]}", 1100, "");
+    reset_case();
+    request("/api/apps/order", HTTP_POST, NULL, large);
+    error("400 Bad Request", "Invalid request.");
+    unchanged();
+    /* The store and the event loop decide the answer; neither changes the settings. */
+    reset_case();
+    order_store_result = LAUNCHER_ORDER_NOT_SAVED;
+    request("/api/apps/order", HTTP_POST, NULL, "{\"order\":[\"beta\",\"alpha\"]}");
+    error("500 Internal Server Error", "Storage error.");
+    unchanged();
+    reset_case();
+    event_fails = true;
+    request("/api/apps/order", HTTP_POST, NULL, "{\"order\":[\"beta\",\"alpha\"]}");
+    error("503 Service Unavailable", "Device busy.");
+    unchanged();
+}
+
 static void app_facts(const json_t *app)
 {
     /* OpenAPI App: all declared facts survive the response; the expectations
@@ -2968,6 +3019,7 @@ int main(int argc, char **argv)
                                     test_confirm_and_stop,
                                     test_app_settings,
                                     test_app_queries_remove,
+                                    test_order,
                                     test_storage_reads_and_partial_saves,
                                     test_lists,
                                     test_certificate_list,

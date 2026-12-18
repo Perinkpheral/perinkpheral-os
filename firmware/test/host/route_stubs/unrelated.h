@@ -45,6 +45,7 @@
 #pragma weak launcher_installed
 #pragma weak launcher_read_installed
 #pragma weak launcher_remove
+#pragma weak launcher_reorder_apps
 #pragma weak log_capture_read
 #pragma weak mbedtls_x509_crt_free
 #pragma weak mbedtls_x509_crt_init

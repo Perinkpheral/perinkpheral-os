@@ -261,6 +261,106 @@ void launcher_save_order(const menu_entry_t *entries, int count)
     }
 }
 
+launcher_order_result_t launcher_reorder_apps(const char *const *names, int count)
+{
+    if (names == NULL || count != s_installed_count) {
+        return LAUNCHER_ORDER_NOT_A_SET;
+    }
+    bool taken[LAUNCHER_INSTALLED_MAX] = { false };
+    for (int k = 0; k < count; k++) {
+        bool found = false;
+        for (int j = 0; j < s_installed_count; j++) {
+            if (!taken[j] && strcmp(names[k], s_installed[j].name) == 0) {
+                taken[j] = true;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return LAUNCHER_ORDER_NOT_A_SET;
+        }
+    }
+    int source[LAUNCHER_INSTALLED_MAX], slots[LAUNCHER_INSTALLED_MAX];
+    int places = 0;
+    for (int k = 0; k < count; k++) {
+        source[k] = -1;
+        for (int i = 0; i < s_entry_count; i++) {
+            if (s_entries[i].name != NULL && strcmp(s_entries[i].name, names[k]) == 0) {
+                source[k] = i;
+                break;
+            }
+        }
+        if (source[k] < 0) {
+            /* An installed application the menu does not list: nothing to place. */
+            return LAUNCHER_ORDER_NOT_A_SET;
+        }
+    }
+    for (int i = 0; i < s_entry_count; i++) {
+        const char *name = s_entries[i].name;
+        for (int k = 0; name != NULL && k < count; k++) {
+            if (strcmp(name, names[k]) == 0) {
+                slots[places++] = i;
+                break;
+            }
+        }
+    }
+    /* The order the menu will hold, written before the entries move. */
+    size_t used = 0;
+    bool   fits = true;
+    int    k = 0;
+    for (int i = 0; i < s_entry_count; i++) {
+        const char *piece = s_entries[i].name;
+        for (int p = 0; p < places; p++) {
+            if (slots[p] == i) {
+                piece = names[k++];
+                break;
+            }
+        }
+        size_t length = piece != NULL ? strlen(piece) : 0;
+        if (length == 0 || used + length + 1 >= sizeof s_order) {
+            fits = false;
+            break;
+        }
+        memcpy(s_order + used, piece, length);
+        used += length;
+        s_order[used++] = '\n';
+    }
+    if (!fits) {
+        s_order[0] = '\0';
+        return LAUNCHER_ORDER_NOT_SAVED;
+    }
+    if (settings_save_menu_order(s_order) != ESP_OK) {
+        return LAUNCHER_ORDER_NOT_SAVED;
+    }
+    /* The entries move among the installed places only; a carried entry closes the cycle. */
+    bool visited[LAUNCHER_INSTALLED_MAX] = { false };
+    for (int j = 0; j < places; j++) {
+        if (visited[j]) {
+            continue;
+        }
+        menu_entry_t carried = s_entries[slots[j]];
+        int          cur = j;
+        while (true) {
+            visited[cur] = true;
+            int giver = source[cur];
+            if (giver == slots[j]) {
+                break;
+            }
+            int from = -1;
+            for (int p = 0; p < places; p++) {
+                if (slots[p] == giver) {
+                    from = p;
+                    break;
+                }
+            }
+            s_entries[slots[cur]] = s_entries[giver];
+            cur = from;
+        }
+        s_entries[slots[cur]] = carried;
+    }
+    return LAUNCHER_ORDER_KEPT;
+}
+
 bool launcher_remove(const char *app_name, bool forgets)
 {
     if (app_install_app_is_busy(app_name)) {
