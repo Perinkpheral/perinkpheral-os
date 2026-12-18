@@ -307,61 +307,19 @@ launcher_order_result_t launcher_reorder_apps(const char *const *names, int coun
             }
         }
     }
-    /* The order the menu will hold, written before the entries move. */
-    size_t used = 0;
-    bool   fits = true;
-    int    k = 0;
-    for (int i = 0; i < s_entry_count; i++) {
-        const char *piece = s_entries[i].name;
-        for (int p = 0; p < places; p++) {
-            if (slots[p] == i) {
-                piece = names[k++];
-                break;
-            }
-        }
-        size_t length = piece != NULL ? strlen(piece) : 0;
-        if (length == 0 || used + length + 1 >= sizeof s_order) {
-            fits = false;
-            break;
-        }
-        memcpy(s_order + used, piece, length);
-        used += length;
-        s_order[used++] = '\n';
+    /* The entries as the asked order will list them, and the order they make. The menu
+     * moves only after the store took the order, so a failed save leaves it as it was. */
+    menu_entry_t next[LAUNCHER_ENTRIES_MAX];
+    memcpy(next, s_entries, sizeof next[0] * (size_t)s_entry_count);
+    for (int k = 0; k < count; k++) {
+        next[slots[k]] = s_entries[source[k]];
     }
-    if (!fits) {
-        s_order[0] = '\0';
+    char order[MENU_ORDER_MAX];
+    if (!menu_order_write(next, s_entry_count, order, sizeof order) ||
+        settings_save_menu_order(order) != ESP_OK) {
         return LAUNCHER_ORDER_NOT_SAVED;
     }
-    s_order[used] = '\0';
-    if (settings_save_menu_order(s_order) != ESP_OK) {
-        return LAUNCHER_ORDER_NOT_SAVED;
-    }
-    /* The entries move among the installed places only; a carried entry closes the cycle. */
-    bool visited[LAUNCHER_INSTALLED_MAX] = { false };
-    for (int j = 0; j < places; j++) {
-        if (visited[j]) {
-            continue;
-        }
-        menu_entry_t carried = s_entries[slots[j]];
-        int          cur = j;
-        while (true) {
-            visited[cur] = true;
-            int giver = source[cur];
-            if (giver == slots[j]) {
-                break;
-            }
-            int from = -1;
-            for (int p = 0; p < places; p++) {
-                if (slots[p] == giver) {
-                    from = p;
-                    break;
-                }
-            }
-            s_entries[slots[cur]] = s_entries[giver];
-            cur = from;
-        }
-        s_entries[slots[cur]] = carried;
-    }
+    memcpy(s_entries, next, sizeof next[0] * (size_t)s_entry_count);
     ESP_LOGI(TAG, "the menu's order set from the page");
     return LAUNCHER_ORDER_KEPT;
 }

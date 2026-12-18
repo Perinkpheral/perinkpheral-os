@@ -404,6 +404,9 @@ static esp_err_t handle_settings(httpd_req_t *request)
 
 /* Runs in the main event loop, which owns the menu's order. */
 #define ORDER_BODY_MAX 1024
+/* {"order":[]} is 12 bytes; each name costs a quote, its bytes, a quote and a comma. */
+_Static_assert(ORDER_BODY_MAX >= 12 + LAUNCHER_INSTALLED_MAX * (APP_NAME_MAX + 3),
+               "the order body holds every installed application's name");
 
 typedef struct {
     const json_t *wanted;
@@ -442,7 +445,7 @@ static void apply_order(void *argument)
         snprintf(command->message, sizeof command->message, "Invalid order.");
         return;
     }
-    switch (launcher_reorder_apps(names, count)) {
+    switch (host_set_menu_order(names, count)) {
     case LAUNCHER_ORDER_KEPT:
         command->status = "200 OK";
         snprintf(command->message, sizeof command->message, "Saved.");
@@ -454,6 +457,10 @@ static void apply_order(void *argument)
     case LAUNCHER_ORDER_NOT_SAVED:
         command->status = "500 Internal Server Error";
         snprintf(command->message, sizeof command->message, "Storage error.");
+        break;
+    case LAUNCHER_ORDER_MOVING:
+        command->status = "503 Service Unavailable";
+        snprintf(command->message, sizeof command->message, "Device busy.");
         break;
     }
 }

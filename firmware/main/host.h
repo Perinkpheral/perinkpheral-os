@@ -5,6 +5,7 @@
 #pragma once
 
 #include "app_delivery.h"
+#include "launcher.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -74,6 +75,13 @@ void host_reload_apps_later(void);
 /* Removes an installed application on a request from inside another application's
  * handler: after the handler returns, followed by a reload of the list. */
 bool host_remove_app_later(const char *app_name);
+
+/* The menu's order as the page asks it: the installed applications' names, each exactly
+ * once, the system entries keeping their places. LAUNCHER_ORDER_MOVING while a row is
+ * being moved in the device's menu: the request can wait and be made again. The menu's
+ * selection stays on the same application, and the screen shows the new order when the
+ * menu is the one shown. */
+launcher_order_result_t host_set_menu_order(const char *const *names, int count);
 
 /* The application the next start opens, before the default one: the development
  * tools' run. */

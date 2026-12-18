@@ -179,6 +179,36 @@ void scene_menu_set_back_target(scene_t *back_target)
     s_menu_scene.back_target = back_target;
 }
 
+const char *scene_menu_selected_name(void)
+{
+    const menu_scene_t *menu = &s_menu_scene;
+    if (menu->count <= 0 || menu->selected < 0 || menu->selected >= menu->count) {
+        return NULL;
+    }
+    return menu->entries[menu->selected].name;
+}
+
+bool scene_menu_moving(void)
+{
+    return s_menu_scene.is_moving;
+}
+
+void scene_menu_entries_changed(const char *kept)
+{
+    menu_scene_t *menu = &s_menu_scene;
+    menu->is_moving = false;
+    menu->moved_from = 0;
+    menu->selected = 0;
+    if (kept != NULL) {
+        for (int i = 0; i < menu->count; i++) {
+            if (strcmp(menu->entries[i].name, kept) == 0) {
+                menu->selected = i;
+                break;
+            }
+        }
+    }
+}
+
 bool scene_menu_lists(const scene_t *scene)
 {
     const menu_scene_t *menu = &s_menu_scene;

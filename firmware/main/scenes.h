@@ -33,6 +33,15 @@ void scene_menu_set_on_order(scene_menu_order_fn on_order);
 /* Sets what BACK in the menu opens (the default application), or NULL for nothing. */
 void scene_menu_set_back_target(scene_t *back_target);
 
+/* The name of the row the selection stands on, or NULL when the menu lists no row. */
+const char *scene_menu_selected_name(void);
+/* True while a row is being moved: a long OK picked it up and it is not kept or put back. */
+bool scene_menu_moving(void);
+/* The entries were reordered under the scene and the new order is kept: the selection
+ * stays on the row it named, a name the entries do not hold rests on the first row, and
+ * nothing is moved. */
+void scene_menu_entries_changed(const char *kept);
+
 /* Returns the application `step` rows from `from` in menu order, wrapping at the ends
  * and skipping system pages; from a scene the menu does not list, the first one in that
  * direction. NULL when there is no other application. */

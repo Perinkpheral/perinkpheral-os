@@ -651,6 +651,9 @@ let sorting = false;
    among the others. */
 function orderAfterDrop(order, name, before) {
   const moved = order.find(have => have.name === name);
+  if (!moved) {
+    return order;
+  }
   const rest = order.filter(have => have.name !== name);
   const at = before === null || before === undefined ? rest.length
          : rest.findIndex(have => have.name === before);
@@ -721,6 +724,9 @@ function wireTileDrag(box, have) {
   };
   box.addEventListener("pointerup", () => finish(true));
   box.addEventListener("pointercancel", () => finish(false));
+  /* A capture lost without an up or a cancel (the tile leaves the document, the browser
+   * takes the gesture) ends the drag as a cancel does. */
+  box.addEventListener("lostpointercapture", () => finish(false));
 }
 
 async function startSorting() {

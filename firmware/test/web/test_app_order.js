@@ -20,6 +20,8 @@ function testOrderAfterDrop() {
   assert.deepEqual(names(context.orderAfterDrop(order, "c", "a")), ["c", "a", "b"]);
   assert.deepEqual(names(context.orderAfterDrop(order, "a", "gone")), ["b", "c", "a"],
     "a name before the gap that is not there lands the tile last");
+  assert.deepEqual(names(context.orderAfterDrop(order, "ghost", "c")), ["a", "b", "c"],
+    "a name the order does not hold leaves it as it is");
   const kept = names(order);
   context.orderAfterDrop(order, "a", "c");
   assert.deepEqual(names(order), kept, "the order asked for is not changed in place");
