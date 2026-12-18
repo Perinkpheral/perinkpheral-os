@@ -215,6 +215,7 @@ function testUpdateAllVisibility() {
   const byId = id => {
     if (!elements.has(id)) {elements.set(id, {
       hidden: false, attributes: {}, firstElementChild: { style: {} },
+      classList: { toggle() {}, add() {}, remove() {} },
       setAttribute(key, value) { this.attributes[key] = value; },
       replaceChildren() {},
     });}

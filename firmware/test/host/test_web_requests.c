@@ -1023,6 +1023,17 @@ static void test_order(void)
     request("/api/apps/order", HTTP_POST, NULL, large);
     error("400 Bad Request", "Invalid request.");
     unchanged();
+    /* A well-formed list with more names than can be installed is no permutation. */
+    char   many[192];
+    size_t at = (size_t)snprintf(many, sizeof many, "{\"order\":[");
+    for (int i = 0; i < 25; i++) {
+        at += (size_t)snprintf(many + at, sizeof many - at, "%s\"x\"", i > 0 ? "," : "");
+    }
+    snprintf(many + at, sizeof many - at, "]}");
+    reset_case();
+    request("/api/apps/order", HTTP_POST, NULL, many);
+    error("400 Bad Request", "Invalid order.");
+    unchanged();
     /* The store and the event loop decide the answer; neither changes the settings. */
     reset_case();
     order_store_result = LAUNCHER_ORDER_NOT_SAVED;

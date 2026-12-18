@@ -402,9 +402,7 @@ static esp_err_t handle_settings(httpd_req_t *request)
                             command.message);
 }
 
-/* The menu's order: the page sends the installed applications' names as it wants
- * them; the device keeps them as the menu's order, the system entries keeping
- * their places. */
+/* Runs in the main event loop, which owns the menu's order. */
 #define ORDER_BODY_MAX 1024
 
 typedef struct {
@@ -424,16 +422,24 @@ static void apply_order(void *argument)
     if (is_list) {
         json_for_each(item, list)
         {
-            if (!json_is_string(item) || count >= LAUNCHER_INSTALLED_MAX) {
+            if (!json_is_string(item)) {
                 is_list = false;
                 break;
             }
-            names[count++] = item->text;
+            if (count < LAUNCHER_INSTALLED_MAX) {
+                names[count] = item->text;
+            }
+            count++;
         }
     }
     if (!is_list) {
         command->status = "400 Bad Request";
         snprintf(command->message, sizeof command->message, "Invalid request.");
+        return;
+    }
+    if (count > LAUNCHER_INSTALLED_MAX) {
+        command->status = "400 Bad Request";
+        snprintf(command->message, sizeof command->message, "Invalid order.");
         return;
     }
     switch (launcher_reorder_apps(names, count)) {

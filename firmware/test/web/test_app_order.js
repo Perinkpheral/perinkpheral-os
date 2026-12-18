@@ -61,6 +61,8 @@ async function testSortMode() {
     settings: { menu_order: ["b", "a", "c"] },
     installed: [{ name: "a" }, { name: "b" }, { name: "c" }],
   });
+  vm.runInContext(between(apps, "function inMenuOrder(", "/* ---- sorting the installed applications ----"),
+    context);
   vm.runInContext(between(apps, "/* ---- sorting the installed applications ----", "function drawTiles()"),
     context);
   const click = async () => {
@@ -79,6 +81,8 @@ async function testSortMode() {
   await click();
   assert.deepEqual(drawn, ["settings", "apps", "tiles"]);
   assert.equal(asked.length, 0);
+  assert.deepEqual(context.installed.map(have => have.name), ["b", "a", "c"],
+    "the draft starts in the device's menu order, not the title order");
 
   /* The write carries the order the tiles stand in, and the page follows it. */
   context.installed = [{ name: "c" }, { name: "a" }, { name: "b" }];
@@ -116,12 +120,19 @@ async function testSortMode() {
 function testDrawTilesFollowsTheDraft() {
   const elements = new Map();
   const wire = [];
-  const make = id => ({
-    id, children: [], attributes: {}, hidden: false, style: {},
-    firstElementChild: { style: {} },
-    setAttribute(name, value) { this.attributes[name] = value; },
-    replaceChildren(...children) { this.children = children; },
-  });
+  const make = id => {
+    const classes = new Set();
+    return {
+      id, children: [], attributes: {}, hidden: false, style: {},
+      firstElementChild: { style: {} },
+      classList: {
+        toggle(name, on) { if (on) { classes.add(name); } else { classes.delete(name); } },
+        contains(name) { return classes.has(name); },
+      },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      replaceChildren(...children) { this.children = children; },
+    };
+  };
   const byId = id => {
     if (!elements.has(id)) elements.set(id, make(id));
     return elements.get(id);
@@ -141,12 +152,16 @@ function testDrawTilesFollowsTheDraft() {
   assert.deepEqual(byId("tiles").children.map(tile => tile.name), ["b", "a"],
     "the tiles follow the device's menu order");
   assert.equal(wire.length, 0);
+  assert.equal(byId("tiles").classList.contains("sorting"), false,
+    "the tiles carry no sorting class while the device orders them");
   context.sorting = true;
   context.drawTiles();
   assert.deepEqual(byId("tiles").children.map(tile => tile.name), ["a", "b"],
     "while sorting, the tiles stand as they were dragged");
   assert.deepEqual(wire, ["a", "b"], "every tile can be taken again");
   assert.equal(byId("sort-apps").attributes["aria-pressed"], "true");
+  assert.equal(byId("tiles").classList.contains("sorting"), true,
+    "the tiles carry the sorting class while they are dragged");
 }
 
 testOrderAfterDrop();

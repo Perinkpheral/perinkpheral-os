@@ -268,6 +268,9 @@ launcher_order_result_t launcher_reorder_apps(const char *const *names, int coun
     }
     bool taken[LAUNCHER_INSTALLED_MAX] = { false };
     for (int k = 0; k < count; k++) {
+        if (names[k] == NULL) {
+            return LAUNCHER_ORDER_NOT_A_SET;
+        }
         bool found = false;
         for (int j = 0; j < s_installed_count; j++) {
             if (!taken[j] && strcmp(names[k], s_installed[j].name) == 0) {
@@ -329,6 +332,7 @@ launcher_order_result_t launcher_reorder_apps(const char *const *names, int coun
         s_order[0] = '\0';
         return LAUNCHER_ORDER_NOT_SAVED;
     }
+    s_order[used] = '\0';
     if (settings_save_menu_order(s_order) != ESP_OK) {
         return LAUNCHER_ORDER_NOT_SAVED;
     }
@@ -358,6 +362,7 @@ launcher_order_result_t launcher_reorder_apps(const char *const *names, int coun
         }
         s_entries[slots[cur]] = carried;
     }
+    ESP_LOGI(TAG, "the menu's order set from the page");
     return LAUNCHER_ORDER_KEPT;
 }
 
