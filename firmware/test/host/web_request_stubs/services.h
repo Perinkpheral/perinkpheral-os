@@ -577,6 +577,7 @@ bool launcher_remove(const char *name, bool forgets)
 static launcher_order_result_t order_store_result = LAUNCHER_ORDER_KEPT;
 static char                    ordered_names[LAUNCHER_INSTALLED_MAX][APP_NAME_MAX + 1];
 static int                     ordered_count;
+static bool                    order_moving;
 launcher_order_result_t        launcher_reorder_apps(const char *const *names, int count)
 {
     assert(on_host && count >= 0 && count <= LAUNCHER_INSTALLED_MAX);
@@ -602,6 +603,14 @@ launcher_order_result_t        launcher_reorder_apps(const char *const *names, i
         snprintf(ordered_names[k], sizeof ordered_names[k], "%s", names[k]);
     }
     return order_store_result;
+}
+launcher_order_result_t host_set_menu_order(const char *const *names, int count)
+{
+    assert(on_host);
+    if (order_moving) {
+        return LAUNCHER_ORDER_MOVING;
+    }
+    return launcher_reorder_apps(names, count);
 }
 void host_reload_apps(void)
 {
@@ -1061,6 +1070,7 @@ static void reset_case(void)
     event_fails = writer_fails = remove_fails = clock_fails = manifest_fails = translation_fails = false;
     order_store_result = LAUNCHER_ORDER_KEPT;
     ordered_count = 0;
+    order_moving = false;
     glyph_fails = delivery_fails = receive_fails = send_fails = query_fails = fetch_fails = fetch_cut = false;
     manifest_failure_name = install_problem = translation_text = NULL;
     system_package = false;

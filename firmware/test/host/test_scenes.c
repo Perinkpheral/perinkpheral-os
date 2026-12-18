@@ -531,6 +531,47 @@ static void test_menu_order(void)
     CHECK_STR(same[0].name, "b"); /* no order set: as they came */
 }
 
+static void test_menu_entries_changed(void)
+{
+    menu_entry_t entries[] = {
+        { "A", NULL, &first_target, "a" },
+        { "B", NULL, &second_target, "b" },
+        { "S", NULL, NULL, "sys.settings" },
+    };
+    scene_t *menu = scene_menu(entries, 3);
+    CHECK(!scene_menu_moving());
+    CHECK_STR(scene_menu_selected_name(), "a");
+    press(menu, SCENE_BUTTON_DOWN);
+    CHECK_STR(scene_menu_selected_name(), "b");
+    /* The page reordered the entries under the scene: the selection stays on the row
+     * it named, and OK opens that row. */
+    menu_entry_t first = entries[0];
+    entries[0] = entries[1];
+    entries[1] = first;
+    scene_menu_entries_changed("b");
+    CHECK_STR(scene_menu_selected_name(), "b");
+    CHECK(opened_by_ok(menu) == &second_target);
+    /* A name the entries do not hold rests on the first row; so does NULL. */
+    first = entries[0];
+    entries[0] = entries[1];
+    entries[1] = first;
+    scene_menu_entries_changed("gone");
+    CHECK_STR(scene_menu_selected_name(), "a");
+    scene_menu_entries_changed(NULL);
+    CHECK_STR(scene_menu_selected_name(), "a");
+    /* A row being moved ends: the state resets and the menu behaves as before. */
+    long_press(menu, SCENE_BUTTON_OK);
+    CHECK(scene_menu_moving());
+    scene_menu_entries_changed("b");
+    CHECK(!scene_menu_moving());
+    CHECK(press(menu, SCENE_BUTTON_BACK).kind == SCENE_BACK);
+    /* An empty menu names no row and takes the change well. */
+    scene_menu(entries, 0);
+    CHECK(scene_menu_selected_name() == NULL);
+    scene_menu_entries_changed("a");
+    CHECK(scene_menu_selected_name() == NULL);
+}
+
 /* A background delivery suspends the screen's scene while an application is loaded
  * off the screen. The menu holds none: a row being moved stays moved, and the next
  * presses move it on and keep it. */
@@ -661,6 +702,7 @@ int main(void)
 {
     test_header();
     test_menu_order();
+    test_menu_entries_changed();
     test_menu_move_through_delivery();
     test_confirm();
     test_each_notice_is_another_question();

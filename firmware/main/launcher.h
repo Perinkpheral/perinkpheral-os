@@ -56,6 +56,7 @@ typedef enum {
     LAUNCHER_ORDER_KEPT,      /* the menu stands as asked; the order is kept */
     LAUNCHER_ORDER_NOT_A_SET, /* the names are not the installed applications */
     LAUNCHER_ORDER_NOT_SAVED, /* the set fits, but the order could not be kept */
+    LAUNCHER_ORDER_MOVING,    /* a row is being moved in the device's menu: ask again later */
 } launcher_order_result_t;
 
 /* Puts the menu's installed applications in the order `names` lists them: the names

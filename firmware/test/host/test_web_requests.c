@@ -1040,6 +1040,13 @@ static void test_order(void)
     request("/api/apps/order", HTTP_POST, NULL, "{\"order\":[\"beta\",\"alpha\"]}");
     error("500 Internal Server Error", "Storage error.");
     unchanged();
+    /* While a row is being moved in the device's menu the request is refused; it can be
+     * made again once the move is kept or put back. */
+    reset_case();
+    order_moving = true;
+    request("/api/apps/order", HTTP_POST, NULL, "{\"order\":[\"beta\",\"alpha\"]}");
+    error("503 Service Unavailable", "Device busy.");
+    unchanged();
     reset_case();
     event_fails = true;
     request("/api/apps/order", HTTP_POST, NULL, "{\"order\":[\"beta\",\"alpha\"]}");

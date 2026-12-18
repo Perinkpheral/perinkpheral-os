@@ -34,6 +34,7 @@
 #pragma weak host_confirm_on_device
 #pragma weak host_deliver
 #pragma weak host_reload_apps
+#pragma weak host_set_menu_order
 #pragma weak httpd_query_key_value
 #pragma weak httpd_req_get_url_query_str
 #pragma weak httpd_resp_send
@@ -45,7 +46,6 @@
 #pragma weak launcher_installed
 #pragma weak launcher_read_installed
 #pragma weak launcher_remove
-#pragma weak launcher_reorder_apps
 #pragma weak log_capture_read
 #pragma weak mbedtls_x509_crt_free
 #pragma weak mbedtls_x509_crt_init

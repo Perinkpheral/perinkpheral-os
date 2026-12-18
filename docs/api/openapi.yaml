@@ -604,6 +604,8 @@ paths:
         them; it must name every installed application exactly once. System
         applications keep their places. The order is kept as the menu's order: the
         device's menu lists the applications the same way, and a restart reads it.
+        While a row is being moved in the device's menu, the request is refused with
+        503 "Device busy." and can be made again once the move is kept or put back.
         200 JSON ok: Saved.
         400 JSON error: Invalid request. or Invalid order.
         500 JSON error: Storage error.

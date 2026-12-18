@@ -366,6 +366,23 @@ void host_renew_menu(void)
     scene_boot_splash(scene_after_boot(s_menu), timers_set, launcher_about(), about_is_shown);
 }
 
+launcher_order_result_t host_set_menu_order(const char *const *names, int count)
+{
+    if (scene_menu_moving()) {
+        return LAUNCHER_ORDER_MOVING;
+    }
+    const char             *kept = scene_menu_selected_name();
+    launcher_order_result_t result = launcher_reorder_apps(names, count);
+    if (result == LAUNCHER_ORDER_KEPT) {
+        scene_menu_entries_changed(kept);
+        /* An application on the screen must not blink for a menu it does not show. */
+        if (host_wm.current == s_menu) {
+            wm_invalidate(&host_wm, WM_CHANGED_URGENTLY);
+        }
+    }
+    return result;
+}
+
 /* ---- stopping ----
  *
  * A restart unloads the application (app_on_terminate), holds the poller, sleeps the
