@@ -22,11 +22,13 @@
 #include "launcher.h"
 #include "app_host.h"
 #include "deadlines.h"
+#include "screens.h"
 #include "units.h"
 #include "answer_headers.h"
 
 wm_t                 host_wm;
 app_delivery_state_t host_delivery;
+scene_t             *host_menu;
 
 typedef struct fake_scene fake_scene_t;
 struct app {
@@ -341,6 +343,42 @@ void host_renew_menu(void)
     }
 }
 
+/* scene_menu.c, screens_menu: the view is not under test here. */
+void screens_menu(gfx_t *g, screens_menu_row_fn row_at, void *context, int count, int selected,
+                  bool is_moving, screens_menu_view_t *view)
+{
+    (void)g;
+    (void)row_at;
+    (void)context;
+    (void)count;
+    (void)selected;
+    (void)is_moving;
+    (void)view;
+}
+
+/* The menu's entries and the reorder the page asks for. The reorder itself is
+ * test_launcher's; the fake swaps the two applications, and the test drives the
+ * sequence around it. */
+static menu_entry_t menu_list[8];
+static int          menu_list_count;
+static int          menu_reorder_calls;
+static bool         menu_reorder_fails;
+
+launcher_order_result_t launcher_reorder_apps(const char *const *names, int count)
+{
+    menu_reorder_calls++;
+    if (menu_reorder_fails) {
+        return LAUNCHER_ORDER_NOT_SAVED;
+    }
+    assert(count == 2 && names != NULL && names[0] != NULL && names[1] != NULL);
+    assert((strcmp(names[0], "alpha") == 0 && strcmp(names[1], "beta") == 0) ||
+           (strcmp(names[0], "beta") == 0 && strcmp(names[1], "alpha") == 0));
+    menu_entry_t kept = menu_list[0];
+    menu_list[0] = menu_list[1];
+    menu_list[1] = kept;
+    return LAUNCHER_ORDER_KEPT;
+}
+
 void poller_answer_was_abandoned(const char *name, int request)
 {
     const app_manifest_t *app = launcher_find(name);
@@ -629,6 +667,7 @@ static void finish_case(void)
     memset(scenes, 0, sizeof scenes);
     memset(allocated, 0, sizeof allocated);
     memset(&host_wm, 0, sizeof host_wm);
+    host_menu = NULL;
     app_delivery_init(&host_delivery);
     nvs_fake_reset();
 }
@@ -650,6 +689,9 @@ static void begin_case(int count)
     }
     drop_scenes = NULL;
     removal_fails = inside_handler = false;
+    menu_reorder_calls = 0;
+    menu_reorder_fails = false;
+    menu_list_count = 0;
     rearmed_owner = 0;
     rearmed_number = -1;
     abandonment_count = removal_count = 0;
@@ -1458,6 +1500,69 @@ static void test_name_limit(void)
     finish_case();
 }
 
+/* host.h, host_set_menu_order: the menu keeps its own state whole while the page sets
+ * its order. The reorder itself is test_launcher's; here the sequence around it is:
+ * refused while a row is moved, the kept name taken before the reorder, the selection
+ * resting on the application it named, and the screen redrawing only for the menu. */
+static void test_menu_order(void)
+{
+    const char  *names[] = { "beta", "alpha" };
+    menu_entry_t entries[] = {
+        { "Alpha", NULL, &home, "alpha" },
+        { "Beta", NULL, &home, "beta" },
+        { "Settings", NULL, NULL, "sys.settings" },
+    };
+
+    /* The menu on the screen. */
+    begin_case(2);
+    memcpy(menu_list, entries, sizeof entries);
+    menu_list_count = 3;
+    host_menu = scene_menu(menu_list, menu_list_count);
+    wm_open(&host_wm, host_menu);
+    wm_shown(&host_wm);
+    host_menu->ops->button(host_menu, SCENE_BUTTON_OK, SCENE_PRESS_LONG);
+    CHECK(scene_menu_moving());
+    CHECK(host_set_menu_order(names, 2) == LAUNCHER_ORDER_MOVING);
+    CHECK(menu_reorder_calls == 0);
+    CHECK_STR(scene_menu_selected_name(), "alpha");
+    CHECK(host_wm.redraw_policy == WM_CLEAN);
+    host_menu->ops->button(host_menu, SCENE_BUTTON_OK, SCENE_PRESS_SHORT);
+    CHECK(host_set_menu_order(names, 2) == LAUNCHER_ORDER_KEPT);
+    CHECK(menu_reorder_calls == 1);
+    CHECK_STR(menu_list[0].name, "beta");
+    CHECK_STR(menu_list[1].name, "alpha");
+    CHECK_STR(menu_list[2].name, "sys.settings");
+    /* The name was taken before the reorder: the selection rests on "alpha", which the
+     * reorder moved, not on the row it now stands at. */
+    CHECK_STR(scene_menu_selected_name(), "alpha");
+    CHECK(host_wm.redraw_policy == WM_CHANGED_URGENTLY);
+    finish_case();
+
+    /* The menu not on the screen: the order is kept, and no screen blinks for it. */
+    begin_case(2);
+    memcpy(menu_list, entries, sizeof entries);
+    menu_list_count = 3;
+    host_menu = scene_menu(menu_list, menu_list_count);
+    CHECK(host_set_menu_order(names, 2) == LAUNCHER_ORDER_KEPT);
+    CHECK_STR(scene_menu_selected_name(), "alpha");
+    CHECK(host_wm.redraw_policy == WM_CLEAN);
+    finish_case();
+
+    /* A failed reorder leaves the menu as it was: the entries do not move, and nothing
+     * is kept over them. */
+    begin_case(2);
+    memcpy(menu_list, entries, sizeof entries);
+    menu_list_count = 3;
+    host_menu = scene_menu(menu_list, menu_list_count);
+    menu_reorder_fails = true;
+    CHECK(host_set_menu_order(names, 2) == LAUNCHER_ORDER_NOT_SAVED);
+    CHECK_STR(menu_list[0].name, "alpha");
+    CHECK_STR(menu_list[1].name, "beta");
+    CHECK_STR(scene_menu_selected_name(), "alpha");
+    CHECK(host_wm.redraw_policy == WM_CLEAN);
+    finish_case();
+}
+
 int main(int argc, char **argv)
 {
     (void)argv;
@@ -1478,7 +1583,8 @@ int main(int argc, char **argv)
                               test_deferred_work,
                               test_reload_from_notification,
                               test_controlled_uptime,
-                              test_name_limit };
+                              test_name_limit,
+                              test_menu_order };
     int count = (int)(sizeof cases / sizeof cases[0]);
     for (int i = 0; i < count; i++) {
         cases[argc > 1 ? count - i - 1 : i]();

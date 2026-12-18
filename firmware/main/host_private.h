@@ -27,6 +27,9 @@ extern "C" {
 extern wm_t                 host_wm;
 extern app_delivery_state_t host_delivery;
 
+/* The menu scene, rebuilt by host_renew_menu(); NULL until the first one. */
+extern scene_t *host_menu;
+
 /* ---- host.c ---- */
 
 /* Ends a background delivery in progress: the rest of the answer is dropped and its

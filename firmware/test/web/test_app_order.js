@@ -141,6 +141,7 @@ function testDrawTilesFollowsTheDraft() {
   };
   const context = vm.createContext({
     sorting: false, settings: { app_auto_update: false }, CATALOG_INSTALLED_MAX: 24,
+    dragStop: null,
     t: text => text,
     installed: [{ name: "a" }, { name: "b" }], offered: [],
     inMenuOrder: list => list.slice().reverse(),
@@ -164,6 +165,11 @@ function testDrawTilesFollowsTheDraft() {
   assert.equal(byId("sort-apps").attributes["aria-pressed"], "true");
   assert.equal(byId("tiles").classList.contains("sorting"), true,
     "the tiles carry the sorting class while they are dragged");
+  /* A rebuild ends a drag under way: the drag stops before the tiles change under it. */
+  let stops = 0;
+  context.dragStop = () => { stops++; };
+  context.drawTiles();
+  assert.equal(stops, 1, "the drag under way ends before the tiles change");
 }
 
 testOrderAfterDrop();
