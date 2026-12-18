@@ -170,7 +170,8 @@ components:
           items: { type: string }
           description: >-
             The order the user set in the device's menu, by application name ("sys.settings" for a
-            system one); an application not named comes first. Set on the device only.
+            system one); an application not named comes first. Set on the device or through
+            POST /api/apps/order.
     App:
       type: object
       properties:
@@ -593,6 +594,37 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /api/apps/order:
+    post:
+      tags: [Apps]
+      summary: Reorder the installed applications in the menu
+      description: |
+        The body is the installed applications' names in the order the menu lists
+        them; it must name every installed application exactly once. System
+        applications keep their places. The order is kept as the menu's order: the
+        device's menu lists the applications the same way, and a restart reads it.
+        200 JSON ok: Saved.
+        400 JSON error: Invalid request. or Invalid order.
+        500 JSON error: Storage error.
+        503 JSON error: Device busy.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                order:
+                  type: array
+                  items: { type: string }
+                  description: Installed application names, in the new order
+              required: [order]
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 
   /api/apps/install:
     post:

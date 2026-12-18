@@ -639,9 +639,142 @@ function inMenuOrder(apps) {
     .map(({ app }) => app);
 }
 
+/* ---- sorting the installed applications ----
+ * The pictogram by the heading takes the tiles: they are dragged, and a second press
+ * sends the order to the device, which keeps it as the menu's. The tiles themselves
+ * do not change while they are dragged. */
+const SORT_ICON = ["...........", "..#.....#..", ".###....#..", "..#.....#..", "..#.....#..",
+                   "..#.....#..", "..#.....#..", "..#.....#..", "..#....###.", "..#.....#..", "..........."];
+let sorting = false;
+
+/* Where a dragged tile lands: it takes the place of the names standing before the gap,
+   among the others. */
+function orderAfterDrop(order, name, before) {
+  const moved = order.find(have => have.name === name);
+  const rest = order.filter(have => have.name !== name);
+  const at = before === null || before === undefined ? rest.length
+         : rest.findIndex(have => have.name === before);
+  rest.splice(at < 0 ? rest.length : at, 0, moved);
+  return rest;
+}
+
+function wireTileDrag(box, have) {
+  let drag = null;
+  box.addEventListener("pointerdown", event => {
+    if (!sorting || drag || event.button !== 0 || event.target.closest("button")) return;
+    drag = { x: event.clientX, y: event.clientY, started: false };
+    box.setPointerCapture(event.pointerId);
+  });
+  box.addEventListener("pointermove", event => {
+    if (!drag) return;
+    if (!drag.started) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+      drag.started = true;
+      const size = box.getBoundingClientRect();
+      drag.offX = drag.x - size.left;
+      drag.offY = drag.y - size.top;
+      drag.gap = make("div", { className: "gap" });
+      drag.gap.style.width = size.width + "px";
+      drag.gap.style.height = size.height + "px";
+      box.before(drag.gap);
+      box.classList.add("dragging");
+      box.style.width = size.width + "px";
+      box.style.height = size.height + "px";
+      document.body.classList.add("dragging");
+    }
+    box.style.left = event.clientX - drag.offX + "px";
+    box.style.top = event.clientY - drag.offY + "px";
+    let best = null, nearest = Infinity;
+    for (const other of byId("tiles").children) {
+      if (other === box || other === drag.gap) continue;
+      const rect = other.getBoundingClientRect();
+      const distance = (event.clientX - rect.left - rect.width / 2) ** 2 +
+                       (event.clientY - rect.top - rect.height / 2) ** 2;
+      if (distance < nearest) { nearest = distance; best = other; }
+    }
+    if (best) {
+      const rect = best.getBoundingClientRect();
+      const before = event.clientY < rect.top + rect.height / 4 ||
+        (Math.abs(event.clientY - rect.top - rect.height / 2) <= rect.height / 4 &&
+         event.clientX < rect.left + rect.width / 2);
+      if (before) best.before(drag.gap); else best.after(drag.gap);
+    }
+  });
+  const end = () => {
+    if (!drag) return;
+    if (drag.started) {
+      /* The tile after the gap is what the dragged tile lands before; the other tiles stand as installed lists them. */
+      let next = drag.gap.nextElementSibling;
+      while (next === box) next = next.nextElementSibling;
+      const sibs = Array.from(byId("tiles").children).filter(node => node !== drag.gap && node !== box);
+      const rest = installed.filter(entry => entry.name !== have.name);
+      const at = next ? sibs.indexOf(next) : -1;
+      installed = orderAfterDrop(installed, have.name, at >= 0 && rest[at] ? rest[at].name : null);
+      drawTiles();
+    }
+    if (drag.gap) drag.gap.remove();
+    box.classList.remove("dragging");
+    box.style.width = box.style.height = box.style.left = box.style.top = "";
+    document.body.classList.remove("dragging");
+    drag = null;
+  };
+  box.addEventListener("pointerup", end);
+  box.addEventListener("pointercancel", end);
+}
+
+async function startSorting() {
+  const button = byId("sort-apps");
+  button.disabled = true;
+  try {
+    /* The order is read anew: what the device holds is what the dragging starts from. */
+    await loadSettings();
+    await loadApps(false);
+  } catch (error) {
+    if (!error.deviceAsleep) toast(translated(error.message) || error.message, "error");
+    return;
+  } finally {
+    button.disabled = false;
+  }
+  sorting = true;
+  drawTiles();
+}
+
+async function applyOrder() {
+  const button = byId("sort-apps");
+  button.disabled = true;
+  try {
+    await ask("/api/apps/order", post({ order: installed.map(have => have.name) }));
+    sorting = false;
+    settings.menu_order = installed.map(have => have.name);
+    toast("Saved.");
+  } catch (error) {
+    if (!error.deviceAsleep) {
+      toast(translated(error.message) || error.message, "error");
+      if (error.status !== 503) {
+        /* The order is not the device's to take: read what it holds anew. */
+        sorting = false;
+        await loadApps(false).catch(() => {});
+      }
+    }
+  } finally {
+    button.disabled = false;
+    drawTiles();
+  }
+}
+
+byId("sort-apps").append(pixels(SORT_ICON, 2));
+byId("sort-apps").addEventListener("click", () => {
+  if (sorting) void applyOrder();
+  else void startSorting();
+});
+
 function drawTiles() {
   byId("auto-update-apps").setAttribute("aria-pressed", String(Boolean(settings.app_auto_update)));
-  const tiles = inMenuOrder(installed).map(have => tile(have, offered.find(offer => offer.app.name === have.name)));
+  /* While sorting, the tiles stand as they were dragged; otherwise as the device holds them. */
+  const list = sorting ? installed : inMenuOrder(installed);
+  const tiles = list.map(have => tile(have, offered.find(offer => offer.app.name === have.name)));
+  if (sorting) list.forEach((have, at) => wireTileDrag(tiles[at], have));
+  byId("sort-apps").setAttribute("aria-pressed", String(sorting));
   if (stateOf("apps") !== "ready") sayState(byId("tiles"), stateOf("apps"), loadApps);
   else if (!tiles.length) sayState(byId("tiles"), "empty");
   else byId("tiles").replaceChildren(...tiles);

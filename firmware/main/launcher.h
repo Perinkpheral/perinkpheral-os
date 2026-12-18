@@ -51,6 +51,20 @@ menu_entry_t *launcher_entries(int *count);
 /* Keeps the entries in the order the user set in the menu, for the next start. */
 void launcher_save_order(const menu_entry_t *entries, int count);
 
+/* What became of a request to reorder the menu. */
+typedef enum {
+    LAUNCHER_ORDER_KEPT,      /* the menu stands as asked; the order is kept */
+    LAUNCHER_ORDER_NOT_A_SET, /* the names are not the installed applications */
+    LAUNCHER_ORDER_NOT_SAVED, /* the set fits, but the order could not be kept */
+} launcher_order_result_t;
+
+/* Puts the menu's installed applications in the order `names` lists them: the names
+ * must be the installed applications, each exactly once; the system entries keep
+ * their places. The menu then lists them so, and a restart reads the same order.
+ * Main event loop only, which owns the menu's order; the menu stands as it was
+ * unless LAUNCHER_ORDER_KEPT. */
+launcher_order_result_t launcher_reorder_apps(const char *const *names, int count);
+
 /* Removes an installed application: its files and its code and, with `forgets`, its
  * stored data, which otherwise stays for a reinstall. False when the files could not
  * be removed; nothing else is changed then. Main event loop only; the list must be

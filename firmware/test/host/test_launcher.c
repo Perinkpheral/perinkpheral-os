@@ -106,14 +106,19 @@ void               settings_read(appconf_t *copy)
     memset(copy, 0, sizeof *copy);
     strcpy(copy->language, language);
 }
-void settings_load_menu_order(char *order, size_t size)
+static char saved_order[MENU_ORDER_MAX];
+static bool save_order_fails;
+void        settings_load_menu_order(char *order, size_t size)
 {
     (void)size;
     order[0] = '\0';
 }
 esp_err_t settings_save_menu_order(const char *order)
 {
-    (void)order;
+    if (save_order_fails) {
+        return ESP_FAIL;
+    }
+    strcpy(saved_order, order);
     return ESP_OK;
 }
 void app_kv_remove_host_record(const char *name)
@@ -174,6 +179,48 @@ int main(void)
     CHECK(s_installed_count == 2 && scenes_created == 2);
     CHECK(!strcmp(borrowed[0]->name, "beta") && !strcmp(borrowed[1]->title, "Zulu"));
     CHECK(borrowed[1] == launcher_find("alpha") && borrowed[1]->id != old_id);
+
+    /* The menu's order, as the page asks it: the installed applications move among
+     * the places they hold, a system entry keeps its place, the order is kept as
+     * asked, and a failed store leaves the menu as it was. */
+    CHECK(s_entry_count == 2 && !strcmp(s_entries[0].name, "beta") && !strcmp(s_entries[1].name, "alpha"));
+    s_entries[s_entry_count++] = (menu_entry_t){ .title = "Settings", .name = "sys.settings" };
+    saved_order[0] = '\0';
+    const char *asked[] = { "alpha", "beta" };
+    CHECK(launcher_reorder_apps(asked, 2) == LAUNCHER_ORDER_KEPT);
+    CHECK(!strcmp(s_entries[0].name, "alpha") && !strcmp(s_entries[1].name, "beta") &&
+          !strcmp(s_entries[2].name, "sys.settings"));
+    CHECK(!strcmp(saved_order, "alpha\nbeta\nsys.settings\n"));
+    /* Not the set: one name short, a name twice, a name unknown. */
+    const char *shorter[] = { "alpha" };
+    const char *twice[] = { "alpha", "alpha" };
+    const char *unknown[] = { "alpha", "gamma" };
+    CHECK(launcher_reorder_apps(shorter, 1) == LAUNCHER_ORDER_NOT_A_SET);
+    CHECK(launcher_reorder_apps(twice, 2) == LAUNCHER_ORDER_NOT_A_SET);
+    CHECK(launcher_reorder_apps(unknown, 2) == LAUNCHER_ORDER_NOT_A_SET);
+    CHECK(!strcmp(s_entries[0].name, "alpha") && !strcmp(s_entries[1].name, "beta") &&
+          !strcmp(saved_order, "alpha\nbeta\nsys.settings\n"));
+    /* A failed store leaves the menu as it was. */
+    save_order_fails = true;
+    CHECK(launcher_reorder_apps(asked, 2) == LAUNCHER_ORDER_NOT_SAVED);
+    CHECK(!strcmp(s_entries[0].name, "alpha") && !strcmp(saved_order, "alpha\nbeta\nsys.settings\n"));
+    save_order_fails = false;
+    /* The asked order moves rows among the installed places only. */
+    const char *swapped[] = { "beta", "alpha" };
+    CHECK(launcher_reorder_apps(swapped, 2) == LAUNCHER_ORDER_KEPT);
+    CHECK(!strcmp(s_entries[0].name, "beta") && !strcmp(s_entries[1].name, "alpha") &&
+          !strcmp(s_entries[2].name, "sys.settings"));
+    CHECK(!strcmp(saved_order, "beta\nalpha\nsys.settings\n"));
+    /* A system entry among them keeps its place while the applications move around it. */
+    menu_entry_t kept = s_entries[1];
+    s_entries[1] = s_entries[2];
+    s_entries[2] = kept;
+    CHECK(!strcmp(s_entries[0].name, "beta") && !strcmp(s_entries[1].name, "sys.settings") &&
+          !strcmp(s_entries[2].name, "alpha"));
+    CHECK(launcher_reorder_apps(asked, 2) == LAUNCHER_ORDER_KEPT);
+    CHECK(!strcmp(s_entries[0].name, "alpha") && !strcmp(s_entries[1].name, "sys.settings") &&
+          !strcmp(s_entries[2].name, "beta"));
+    CHECK(!strcmp(saved_order, "alpha\nsys.settings\nbeta\n"));
 
     collide = true;
     launcher_reload(drop_scene, NULL);

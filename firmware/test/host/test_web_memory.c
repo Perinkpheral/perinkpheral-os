@@ -434,7 +434,7 @@ int poller_net_poll(const char *name, int poll, int item, int *method, bool *net
     poll_active = true;
     polls++;
     free_bytes = 30 * 1024;
-    const web_route_t catalog = WEB_APPS_ROUTES[8];
+    const web_route_t catalog = WEB_APPS_ROUTES[9];
     CHECK(strcmp(catalog.uri, "/api/catalog") == 0 && catalog.handler == handle_catalog);
     CHECK(catalog.memory == MEMORY_FOR_A_SESSION && catalog.pace == WEB_WAITS);
     httpd_req_t     request = { .uri = catalog.uri, .user_ctx = (void *)&catalog };
@@ -589,7 +589,7 @@ int main(void)
 {
     /* Copy the production declarations; keeping the indices explicit also checks
      * which URI and method actually receive the admission and status handlers. */
-    const web_route_t upload = WEB_APPS_ROUTES[4];
+    const web_route_t upload = WEB_APPS_ROUTES[5];
     CHECK(strcmp(upload.uri, "/api/glyphs") == 0 && upload.method == HTTP_POST);
     httpd_req_t request = { .content_len = GLYPHS_PACK_MAX_BYTES, .user_ctx = (void *)&upload };
     free_bytes = 40 * 1024;
@@ -613,7 +613,7 @@ int main(void)
 
     test_waiting_catalog();
 
-    web_route_t catalog = WEB_APPS_ROUTES[8];
+    web_route_t catalog = WEB_APPS_ROUTES[9];
     request = (httpd_req_t){ .user_ctx = (void *)&catalog };
     memory_counts_t before, after;
     memory_read(&before);

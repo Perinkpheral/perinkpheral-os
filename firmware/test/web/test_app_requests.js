@@ -221,7 +221,7 @@ function testUpdateAllVisibility() {
     return elements.get(id);
   };
   const context = vm.createContext({
-    CATALOG_INSTALLED_MAX: 24, settings: { app_auto_update: false },
+    CATALOG_INSTALLED_MAX: 24, settings: { app_auto_update: false }, sorting: false,
     installed: [{ name: "iss", version: "1.0.0" }, { name: "clock", version: "1.0.0" },
       { name: "air", version: "1.0.0" }],
     offered: [], byId, inMenuOrder: list => list, tile: () => ({}), drawCatalog() {},

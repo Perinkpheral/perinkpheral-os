@@ -573,6 +573,36 @@ bool launcher_remove(const char *name, bool forgets)
     }
     return true;
 }
+/* The order the page asked for; the test decides what the store makes of it. */
+static launcher_order_result_t order_store_result = LAUNCHER_ORDER_KEPT;
+static char                    ordered_names[LAUNCHER_INSTALLED_MAX][APP_NAME_MAX + 1];
+static int                     ordered_count;
+launcher_order_result_t        launcher_reorder_apps(const char *const *names, int count)
+{
+    assert(on_host && count >= 0 && count <= LAUNCHER_INSTALLED_MAX);
+    ordered_count = count;
+    if (count != installed_count) {
+        return LAUNCHER_ORDER_NOT_A_SET;
+    }
+    bool taken[LAUNCHER_INSTALLED_MAX] = { false };
+    for (int k = 0; k < count; k++) {
+        bool found = false;
+        for (int j = 0; j < installed_count; j++) {
+            if (!taken[j] && names[k] != NULL && strcmp(names[k], installed[j].name) == 0) {
+                taken[j] = true;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return LAUNCHER_ORDER_NOT_A_SET;
+        }
+    }
+    for (int k = 0; k < count; k++) {
+        snprintf(ordered_names[k], sizeof ordered_names[k], "%s", names[k]);
+    }
+    return order_store_result;
+}
 void host_reload_apps(void)
 {
     assert(on_host);
@@ -1029,6 +1059,8 @@ static void reset_case(void)
     fail_read_data = read_fault_reached = false;
     package_manifest = PACKAGE_MANIFEST;
     event_fails = writer_fails = remove_fails = clock_fails = manifest_fails = translation_fails = false;
+    order_store_result = LAUNCHER_ORDER_KEPT;
+    ordered_count = 0;
     glyph_fails = delivery_fails = receive_fails = send_fails = query_fails = fetch_fails = fetch_cut = false;
     manifest_failure_name = install_problem = translation_text = NULL;
     system_package = false;

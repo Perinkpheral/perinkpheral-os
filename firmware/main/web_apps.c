@@ -402,6 +402,75 @@ static esp_err_t handle_settings(httpd_req_t *request)
                             command.message);
 }
 
+/* The menu's order: the page sends the installed applications' names as it wants
+ * them; the device keeps them as the menu's order, the system entries keeping
+ * their places. */
+#define ORDER_BODY_MAX 1024
+
+typedef struct {
+    const json_t *wanted;
+    const char   *status; /* answer status for the page */
+    char          message[WEB_MESSAGE_MAX];
+} order_command_t;
+
+static void apply_order(void *argument)
+{
+    order_command_t *command = argument;
+    const json_t    *list = json_get(command->wanted, "order");
+    const char      *names[LAUNCHER_INSTALLED_MAX];
+    int              count = 0;
+    bool             is_list = json_is_array(list);
+    const json_t    *item;
+    if (is_list) {
+        json_for_each(item, list)
+        {
+            if (!json_is_string(item) || count >= LAUNCHER_INSTALLED_MAX) {
+                is_list = false;
+                break;
+            }
+            names[count++] = item->text;
+        }
+    }
+    if (!is_list) {
+        command->status = "400 Bad Request";
+        snprintf(command->message, sizeof command->message, "Invalid request.");
+        return;
+    }
+    switch (launcher_reorder_apps(names, count)) {
+    case LAUNCHER_ORDER_KEPT:
+        command->status = "200 OK";
+        snprintf(command->message, sizeof command->message, "Saved.");
+        break;
+    case LAUNCHER_ORDER_NOT_A_SET:
+        command->status = "400 Bad Request";
+        snprintf(command->message, sizeof command->message, "Invalid order.");
+        break;
+    case LAUNCHER_ORDER_NOT_SAVED:
+        command->status = "500 Internal Server Error";
+        snprintf(command->message, sizeof command->message, "Storage error.");
+        break;
+    }
+}
+
+static esp_err_t handle_order(httpd_req_t *request)
+{
+    char   *body = web_read_body_alloc(request, ORDER_BODY_MAX);
+    json_t *json = body != NULL ? json_parse(body) : NULL;
+    free(body);
+    if (json == NULL || !json_is_object(json)) {
+        json_free(json);
+        return web_send_message(request, "400 Bad Request", "error", "Invalid request.");
+    }
+    order_command_t command = { .wanted = json };
+    bool            answered = events_call(apply_order, &command);
+    json_free(json);
+    if (!answered) {
+        return web_send_message(request, "503 Service Unavailable", "error", "Device busy.");
+    }
+    return web_send_message(request, command.status, strcmp(command.status, "200 OK") == 0 ? "ok" : "error",
+                            command.message);
+}
+
 /* Removed applications */
 
 #define REMOVED_LISTED_MAX 16
@@ -702,6 +771,7 @@ static esp_err_t handle_remove(httpd_req_t *request)
 const web_route_t WEB_APPS_ROUTES[] = {
     { "/api/apps", HTTP_GET, handle_list, MEMORY_FOR_A_PAGE, WEB_OWN_PAGE, WEB_AT_ONCE },
     { "/api/apps/settings", HTTP_POST, handle_settings, WEB_NO_MEMORY_NEED, WEB_OWN_PAGE, WEB_AT_ONCE },
+    { "/api/apps/order", HTTP_POST, handle_order, WEB_NO_MEMORY_NEED, WEB_OWN_PAGE, WEB_AT_ONCE },
     { "/api/apps/removed", HTTP_GET, handle_removed, WEB_NO_MEMORY_NEED, WEB_OWN_PAGE, WEB_AT_ONCE },
     { "/api/glyphs", HTTP_GET, handle_glyphs, WEB_NO_MEMORY_NEED, WEB_OWN_PAGE, WEB_AT_ONCE },
     { "/api/glyphs", HTTP_POST, handle_glyphs_install, MEMORY_FOR_A_GLYPH_PACK, WEB_OWN_PAGE, WEB_AT_ONCE },
