@@ -646,6 +646,9 @@ function inMenuOrder(apps) {
 const SORT_ICON = ["...........", "..#.....#..", ".###....#..", "..#.....#..", "..#.....#..",
                    "..#.....#..", "..#.....#..", "..#.....#..", "..#....###.", "..#.....#..", "..........."];
 let sorting = false;
+/* The drag under way, if any. A rebuild of the tiles ends it: drawTiles() calls it
+ * before the tiles change under it. */
+let dragStop = null;
 
 /* Where a dragged tile lands: it takes the place of the names standing before the gap,
    among the others. */
@@ -663,9 +666,34 @@ function orderAfterDrop(order, name, before) {
 
 function wireTileDrag(box, have) {
   let drag = null;
+  /* Ends the drag: a release drops the tile at the gap, a cancel leaves the order as
+   * it was. drawTiles() calls stop through dragStop when the tiles change under it. */
+  const stop = apply => {
+    if (!drag) return;
+    /* The tile after the gap is what the dragged tile lands before; the other tiles stand as installed lists them. */
+    const drops = drag.started && apply;
+    let next = null;
+    if (drops) {
+      next = drag.gap.nextElementSibling;
+      while (next === box) next = next.nextElementSibling;
+    }
+    if (drag.gap) drag.gap.remove();
+    box.classList.remove("dragging");
+    box.style.width = box.style.height = box.style.left = box.style.top = "";
+    document.body.classList.remove("dragging");
+    drag = null;
+    dragStop = null;
+    if (!drops) return;
+    const sibs = Array.from(byId("tiles").children).filter(node => node !== box);
+    const rest = installed.filter(entry => entry.name !== have.name);
+    const at = next ? sibs.indexOf(next) : -1;
+    installed = orderAfterDrop(installed, have.name, at >= 0 && rest[at] ? rest[at].name : null);
+    drawTiles();
+  };
   box.addEventListener("pointerdown", event => {
     if (!sorting || drag || event.button !== 0 || event.target.closest("button")) return;
     drag = { x: event.clientX, y: event.clientY, started: false };
+    dragStop = () => stop(false);
     box.setPointerCapture(event.pointerId);
   });
   box.addEventListener("pointermove", event => {
@@ -703,30 +731,8 @@ function wireTileDrag(box, have) {
       if (before) best.before(drag.gap); else best.after(drag.gap);
     }
   });
-  const finish = apply => {
-    if (!drag) return;
-    /* A cancelled gesture leaves the order as it was; a release drops the tile at the gap. */
-    if (drag.started && apply) {
-      /* The tile after the gap is what the dragged tile lands before; the other tiles stand as installed lists them. */
-      let next = drag.gap.nextElementSibling;
-      while (next === box) next = next.nextElementSibling;
-      const sibs = Array.from(byId("tiles").children).filter(node => node !== drag.gap && node !== box);
-      const rest = installed.filter(entry => entry.name !== have.name);
-      const at = next ? sibs.indexOf(next) : -1;
-      installed = orderAfterDrop(installed, have.name, at >= 0 && rest[at] ? rest[at].name : null);
-      drawTiles();
-    }
-    if (drag.gap) drag.gap.remove();
-    box.classList.remove("dragging");
-    box.style.width = box.style.height = box.style.left = box.style.top = "";
-    document.body.classList.remove("dragging");
-    drag = null;
-  };
-  box.addEventListener("pointerup", () => finish(true));
-  box.addEventListener("pointercancel", () => finish(false));
-  /* A capture lost without an up or a cancel (the tile leaves the document, the browser
-   * takes the gesture) ends the drag as a cancel does. */
-  box.addEventListener("lostpointercapture", () => finish(false));
+  box.addEventListener("pointerup", () => stop(true));
+  box.addEventListener("pointercancel", () => stop(false));
 }
 
 async function startSorting() {
@@ -778,6 +784,11 @@ byId("sort-apps").addEventListener("click", () => {
 });
 
 function drawTiles() {
+  /* A rebuild takes the tiles, the dragged one among them, out from under a drag under
+   * way: the drag ends as a cancel does before the tiles change. */
+  if (dragStop) {
+    dragStop();
+  }
   byId("auto-update-apps").setAttribute("aria-pressed", String(Boolean(settings.app_auto_update)));
   /* While sorting, the tiles stand as they were dragged; otherwise as the device holds them. */
   const list = sorting ? installed : inMenuOrder(installed);

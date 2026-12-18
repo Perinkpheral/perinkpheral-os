@@ -201,7 +201,7 @@ void scene_menu_entries_changed(const char *kept)
     menu->selected = 0;
     if (kept != NULL) {
         for (int i = 0; i < menu->count; i++) {
-            if (strcmp(menu->entries[i].name, kept) == 0) {
+            if (menu->entries[i].name != NULL && strcmp(menu->entries[i].name, kept) == 0) {
                 menu->selected = i;
                 break;
             }

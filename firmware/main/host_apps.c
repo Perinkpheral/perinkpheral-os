@@ -130,6 +130,23 @@ void host_open_installed_app(const char *app_name)
     }
 }
 
+launcher_order_result_t host_set_menu_order(const char *const *names, int count)
+{
+    if (scene_menu_moving()) {
+        return LAUNCHER_ORDER_MOVING;
+    }
+    const char             *kept = scene_menu_selected_name();
+    launcher_order_result_t result = launcher_reorder_apps(names, count);
+    if (result == LAUNCHER_ORDER_KEPT) {
+        scene_menu_entries_changed(kept);
+        /* An application on the screen must not blink for a menu it does not show. */
+        if (host_wm.current == host_menu) {
+            wm_invalidate(&host_wm, WM_CHANGED_URGENTLY);
+        }
+    }
+    return result;
+}
+
 static bool s_reload_is_due;
 /* An application another one asked to remove: not from inside that one's handler,
  * where closing the scene removed could unload the interpreter running the handler. */

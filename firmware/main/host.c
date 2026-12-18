@@ -101,6 +101,7 @@ static refresh_reason_t refresh_reason(wm_change_t change)
 /* Owned by the main event loop; other tasks reach them through events_call(). */
 wm_t                 host_wm;
 app_delivery_state_t host_delivery;
+scene_t             *host_menu;
 
 /* Ends a background delivery in progress. The rest of the answer is dropped; an
  * interrupted poll is rescheduled by the poller. */
@@ -355,32 +356,13 @@ static void save_current_app(const wm_t *wm)
     }
 }
 
-static scene_t *s_menu;
-
 void host_renew_menu(void)
 {
     int           count;
     menu_entry_t *entries = launcher_entries(&count);
     scene_menu(entries, count);
     /* The splash target may have been one of the reloaded applications. */
-    scene_boot_splash(scene_after_boot(s_menu), timers_set, launcher_about(), about_is_shown);
-}
-
-launcher_order_result_t host_set_menu_order(const char *const *names, int count)
-{
-    if (scene_menu_moving()) {
-        return LAUNCHER_ORDER_MOVING;
-    }
-    const char             *kept = scene_menu_selected_name();
-    launcher_order_result_t result = launcher_reorder_apps(names, count);
-    if (result == LAUNCHER_ORDER_KEPT) {
-        scene_menu_entries_changed(kept);
-        /* An application on the screen must not blink for a menu it does not show. */
-        if (host_wm.current == s_menu) {
-            wm_invalidate(&host_wm, WM_CHANGED_URGENTLY);
-        }
-    }
-    return result;
+    scene_boot_splash(scene_after_boot(host_menu), timers_set, launcher_about(), about_is_shown);
 }
 
 /* ---- stopping ----
@@ -539,7 +521,7 @@ static void update_menu_idle_timer(bool was_touched)
 {
     scene_t *chosen = default_scene();
     scene_menu_set_back_target(chosen);
-    if (host_wm.current != s_menu || chosen == NULL) {
+    if (host_wm.current != host_menu || chosen == NULL) {
         if (s_menu_is_watched) {
             deadlines_cancel(DEADLINE_MENU_IDLE, 0, 0);
             s_menu_is_watched = false;
@@ -558,7 +540,7 @@ static void on_menu_idle_timeout(void)
 {
     s_menu_is_watched = false;
     scene_t *chosen = default_scene();
-    if (host_wm.current == s_menu && chosen != NULL) {
+    if (host_wm.current == host_menu && chosen != NULL) {
         wm_open_from_home(&host_wm, chosen);
     }
 }
@@ -594,7 +576,7 @@ void host_run(void)
     menu_entry_t *menu_entries = launcher_entries(&menu_entry_count);
     scene_t      *menu = scene_menu(menu_entries, menu_entry_count);
     scene_menu_set_on_order(launcher_save_order);
-    s_menu = menu;
+    host_menu = menu;
 
     gfx_t screen;
     gfx_init(&screen, s_frame, DISPLAY_WIDTH, DISPLAY_HEIGHT);

@@ -307,6 +307,11 @@ launcher_order_result_t launcher_reorder_apps(const char *const *names, int coun
             }
         }
     }
+    /* Defensive: an asked name without a place would read an unset slot below. The
+     * menu lists every installed application once, so every name took a place. */
+    if (places != count) {
+        return LAUNCHER_ORDER_NOT_A_SET;
+    }
     /* The entries as the asked order will list them, and the order they make. The menu
      * moves only after the store took the order, so a failed save leaves it as it was. */
     menu_entry_t next[LAUNCHER_ENTRIES_MAX];
