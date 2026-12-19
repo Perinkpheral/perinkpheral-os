@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Sorting the installed applications: drag placement, optimistic mode and order writes.
+// Sorting the installed applications: where a dragged tile lands, the sort mode
+// taking the tiles before the device answers, and the one write that sends the order.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -32,9 +33,10 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function makeSortingContext(loadSettings, loadApps, ask) {
-  const elements = new Map(), asked = [], toasts = [], drawn = [], loads = [];
-  let context;
+/* The sort section in a context of its own. `answers` gives each URL a deferred answer;
+   the device holds b, a, c as its menu's order. */
+function sortingContext() {
+  const elements = new Map();
   const make = tag => ({
     tag, children: [], listeners: {}, attributes: {}, style: {}, disabled: false,
     append(...children) { this.children.push(...children); },
@@ -45,183 +47,188 @@ function makeSortingContext(loadSettings, loadApps, ask) {
     if (!elements.has(id)) elements.set(id, make("div"));
     return elements.get(id);
   };
-  const state = () => {
-    const current = vm.runInContext(`({
-      sorting: Boolean(sorting),
-      saving: Boolean(sorting && sorting.saving),
-      installed: installed.map(have => have.name),
-      menuOrder: settings.menu_order || [],
-    })`, context);
-    return { ...current, installed: [...current.installed], menuOrder: [...current.menuOrder] };
-  };
-  context = vm.createContext({
+  const answers = new Map(), asked = [], toasts = [], loads = [];
+  let drawn = 0, appsState = "ready";
+  const context = vm.createContext({
     byId, pixels: () => ({}), t: text => text, translated: text => text,
-    toast: (text, kind) => toasts.push({ text, kind }),
+    toast: text => toasts.push(text),
     ask: (url, options) => {
       asked.push({ url, body: options?.body });
-      return ask(url, options);
+      if (!answers.has(url)) answers.set(url, deferred());
+      return answers.get(url).promise;
     },
     post: body => ({ method: "POST", body: JSON.stringify(body) }),
-    loadSettings: async (...args) => {
-      loads.push({ type: "settings", args });
-      return loadSettings(...args);
-    },
-    loadApps: async (...args) => {
-      loads.push({ type: "apps", args });
-      return loadApps(...args);
-    },
-    drawTiles: () => { drawn.push(true); },
+    loadSettings: async () => { loads.push("settings"); },
+    loadApps: async (...args) => { loads.push(["apps", ...args]); },
+    drawTiles: () => { drawn++; },
+    stateOf: () => appsState,
     settings: { menu_order: ["b", "a", "c"] },
     installed: [{ name: "a" }, { name: "b" }, { name: "c" }],
   });
-  vm.runInContext(between(apps, "function inMenuOrder(", "/* ---- sorting the installed applications ----"), context);
-  vm.runInContext(between(apps, "/* ---- sorting the installed applications ----", "function drawTiles()"), context);
-  return { context, state, asked, toasts, drawn, loads, elements };
+  vm.runInContext(between(apps, "function inOrder(", "/* ---- sorting the installed applications ----"),
+    context);
+  vm.runInContext(between(apps, "/* ---- sorting the installed applications ----", "function drawTiles()"),
+    context);
+  const answer = url => {
+    if (!answers.has(url)) answers.set(url, deferred());
+    return answers.get(url);
+  };
+  const names = () => context.installed.map(have => have.name);
+  const sorting = () => vm.runInContext("sorting", context);
+  const button = () => elements.get("sort-apps");
+  /* Starts a session and answers both reads as the device holds them. */
+  const started = async () => {
+    const starting = context.startSorting();
+    answer("/api/settings").resolve({ menu_order: ["b", "a", "c"] });
+    answer("/api/apps").resolve([{ name: "a" }, { name: "b" }, { name: "c" }]);
+    await starting;
+    answers.clear();
+  };
+  return { context, setAppsState: state => { appsState = state; }, answer, asked, toasts, loads, drawn: () => drawn, names, sorting, button, started };
 }
 
-async function testOptimisticStart() {
-  const settingsRead = deferred(), appsRead = deferred();
-  const freshSettings = { menu_order: ["c", "b", "a"] };
-  const freshApps = [{ name: "a" }, { name: "b" }, { name: "c" }];
-  const harness = makeSortingContext(
-    () => settingsRead.promise,
-    () => appsRead.promise.then(() => freshApps),
-    () => { throw new Error("Unexpected write."); },
-  );
-  const starting = harness.context.startSorting();
-  assert.equal(harness.state().sorting, true, "sort mode starts before the reads answer");
-  assert.equal(harness.state().saving, false);
-  assert.deepEqual(harness.state().installed, ["b", "a", "c"]);
-  assert.equal(harness.drawn.length, 1, "the first redraw is immediate");
-  settingsRead.resolve(freshSettings);
-  appsRead.resolve();
+/* The first press takes the tiles at once in the menu's order; the press that sends
+   waits for the device's order and list, which an untouched draft then follows. */
+async function testSortStartsAtOnce() {
+  const page = sortingContext();
+  const starting = page.context.startSorting();
+  assert.equal(page.sorting(), true, "the mode starts before the device answers");
+  assert.deepEqual(page.names(), ["b", "a", "c"], "the draft starts in the menu's order, not the title order");
+  assert.equal(page.drawn(), 1);
+  assert.equal(page.button().disabled, true, "nothing is sent before the device's list is read");
+  page.answer("/api/settings").resolve({ menu_order: ["c", "b", "a"] });
+  page.answer("/api/apps").resolve([{ name: "a" }, { name: "b" }, { name: "c" }]);
   await starting;
-  assert.deepEqual(harness.state().installed, ["c", "b", "a"],
-    "an untouched draft follows the fresh menu order");
-  assert.equal(harness.state().sorting, true);
-  assert(harness.loads.some(load => load.type === "apps" && load.args[2] === true),
-    "the background app read preserves the draft");
+  assert.deepEqual(page.names(), ["c", "b", "a"], "an untouched draft follows the device's order");
+  assert.deepEqual(page.context.settings.menu_order, ["c", "b", "a"]);
+  assert.equal(page.button().disabled, false);
+  assert.deepEqual(page.loads, [], "the reads leave the page's load states alone");
 }
 
-async function testRefreshFailure() {
-  const pending = deferred();
-  const harness = makeSortingContext(
-    () => pending.promise,
-    () => pending.promise,
-    () => { throw new Error("Unexpected write."); },
-  );
-  const starting = harness.context.startSorting();
-  assert.equal(harness.state().sorting, true);
-  pending.reject(new Error("Device unreachable."));
+/* Without a list read there are no tiles: the press reloads the list, and nothing is taken. */
+async function testSortWithoutTheList() {
+  const page = sortingContext();
+  page.setAppsState("failed");
+  await page.context.startSorting();
+  assert.equal(page.sorting(), false);
+  assert.deepEqual(page.loads, [["apps", false]]);
+  assert.deepEqual(page.asked, []);
+  assert.equal(page.button().disabled, false);
+}
+
+/* A tile dragged before the device answers keeps its place; the device's list decides
+   which applications there are, and one the draft does not name goes first. */
+async function testDraggedDraftTakesTheDeviceList() {
+  const page = sortingContext();
+  const starting = page.context.startSorting();
+  page.context.installed = [{ name: "c" }, { name: "a" }, { name: "b" }];
+  page.answer("/api/settings").resolve({ menu_order: ["b", "a", "c", "d"] });
+  page.answer("/api/apps").resolve([{ name: "a" }, { name: "c" }, { name: "d" }]);
   await starting;
-  assert.equal(harness.state().sorting, false, "an untouched failed read restores the idle page");
-  assert.deepEqual(harness.state().installed, ["a", "b", "c"]);
-  assert.deepEqual(harness.state().menuOrder, ["b", "a", "c"]);
-  assert.deepEqual(harness.toasts.map(message => message.text), ["Device unreachable."]);
+  assert.equal(page.sorting(), true);
+  assert.deepEqual(page.names(), ["d", "c", "a"]);
+
+  /* The same applications in the same places leave a drag under way alone. */
+  const again = sortingContext();
+  const restarting = again.context.startSorting();
+  vm.runInContext("dragStop = () => {}", again.context);
+  again.answer("/api/settings").resolve({ menu_order: ["b", "a", "c"] });
+  again.answer("/api/apps").resolve([{ name: "a", version: "2" }, { name: "b" }, { name: "c" }]);
+  await restarting;
+  assert.equal(again.drawn(), 1, "no rebuild under the drag");
+  assert.equal(again.context.installed[1].version, "2", "the tiles carry the device's list");
 }
 
-async function testOptimisticSaveAndStaleRead() {
-  const settingsRead = deferred(), appsRead = deferred(), write = deferred();
-  const harness = makeSortingContext(
-    () => settingsRead.promise,
-    () => appsRead.promise.then(() => [{ name: "a" }, { name: "b" }, { name: "c" }]),
-    () => write.promise,
-  );
-  const starting = harness.context.startSorting();
-  harness.context.installed = [{ name: "c" }, { name: "a" }, { name: "b" }];
-  const saving = harness.context.applyOrder();
-  assert.equal(harness.state().sorting, true, "the sort session stays alive while its write is pending");
-  assert.equal(harness.state().saving, true);
-  assert.deepEqual(harness.state().menuOrder, ["c", "a", "b"], "the saved order is visible immediately");
-  assert.equal(harness.asked.length, 1);
-  assert.equal(harness.asked[0].url, "/api/apps/order");
-  assert.deepEqual(JSON.parse(harness.asked[0].body).order, ["c", "a", "b"]);
-  write.resolve({ ok: "Saved." });
-  await saving;
-  assert.equal(harness.state().sorting, false);
-  assert.equal(harness.state().saving, false);
-  assert.deepEqual(harness.state().menuOrder, ["c", "a", "b"]);
-  assert.deepEqual(harness.toasts.map(message => message.text), ["Saved."]);
-  settingsRead.resolve({ menu_order: ["a", "b", "c"] });
-  appsRead.resolve();
-  await starting;
-  assert.equal(harness.state().sorting, false, "a read from the old session cannot restart sorting");
-  assert.deepEqual(harness.state().menuOrder, ["c", "a", "b"], "a stale read cannot overwrite the saved order");
-}
-
-async function startForSave(ask) {
-  const harness = makeSortingContext(
-    async () => ({ menu_order: ["b", "a", "c"] }),
-    async () => [{ name: "a" }, { name: "b" }, { name: "c" }],
-    ask,
-  );
-  await harness.context.startSorting();
-  harness.context.installed = [{ name: "c" }, { name: "a" }, { name: "b" }];
-  return harness;
-}
-
-async function testOptimisticRollback() {
-  const refused = deferred();
-  const harness = await startForSave(() => refused.promise);
-  const saving = harness.context.applyOrder();
-  assert.equal(harness.state().saving, true);
-  refused.reject(Object.assign(new Error("Invalid order."), { status: 400 }));
-  await saving;
-  assert.equal(harness.state().sorting, false);
-  assert.equal(harness.state().saving, false);
-  assert.deepEqual(harness.state().menuOrder, ["b", "a", "c"], "a refused write restores the old order");
-  assert.equal(harness.toasts.at(-1).text, "Invalid order.");
-  assert(harness.loads.filter(load => load.type === "apps").length >= 2, "a refused write reads the apps again");
-}
-
-async function testBusyAndAsleepKeepDraft() {
+/* A failed read ends the session, dragged or not: the draft cannot be sent. */
+async function testFailedReadEndsTheSession() {
   for (const asleep of [false, true]) {
-    const write = deferred();
-    const harness = await startForSave(() => write.promise);
-    const saving = harness.context.applyOrder();
-    const error = asleep ? Object.assign(new Error("Asleep."), { deviceAsleep: true })
-                         : Object.assign(new Error("Device busy."), { status: 503 });
-    write.reject(error);
-    await saving;
-    assert.equal(harness.state().sorting, true);
-    assert.equal(harness.state().saving, false);
-    assert.deepEqual(harness.state().installed, ["c", "a", "b"], "a retryable refusal keeps the draft");
-    assert.deepEqual(harness.state().menuOrder, ["b", "a", "c"]);
-    assert.equal(harness.toasts.length, asleep ? 0 : 1);
-    assert.equal(harness.elements.get("sort-apps").disabled, false);
+    const page = sortingContext();
+    const starting = page.context.startSorting();
+    page.context.installed = [{ name: "c" }, { name: "a" }, { name: "b" }];
+    page.answer("/api/settings").reject(asleep ? Object.assign(new Error("Asleep."), { deviceAsleep: true })
+      : new Error("Device unreachable."));
+    page.answer("/api/apps").resolve([]);
+    await starting;
+    assert.equal(page.sorting(), false);
+    assert.deepEqual(page.context.settings.menu_order, ["b", "a", "c"]);
+    assert.deepEqual(page.toasts, asleep ? [] : ["Device unreachable."]);
+    assert.equal(page.button().disabled, false);
   }
 }
 
-async function testReadAfterRetryDoesNotOverwriteDraft() {
-  const settingsRead = deferred(), appsRead = deferred(), write = deferred();
-  const harness = makeSortingContext(
-    () => settingsRead.promise,
-    () => appsRead.promise.then(() => [{ name: "a" }, { name: "b" }, { name: "c" }]),
-    () => write.promise,
-  );
-  const starting = harness.context.startSorting();
-  const saving = harness.context.applyOrder();
-  write.reject(Object.assign(new Error("Device busy."), { status: 503 }));
-  await saving;
-  settingsRead.resolve({ menu_order: ["a", "b", "c"] });
-  appsRead.resolve();
+/* A fresh list that ends the session wins over the session's own reads. */
+async function testFreshListEndsTheSession() {
+  const page = sortingContext();
+  const starting = page.context.startSorting();
+  vm.runInContext("sorting = false", page.context);
+  page.context.installed = [{ name: "a" }];
+  page.answer("/api/settings").resolve({ menu_order: ["c", "b", "a"] });
+  page.answer("/api/apps").resolve([{ name: "a" }, { name: "b" }]);
   await starting;
-  assert.equal(harness.state().sorting, true);
-  assert.deepEqual(harness.state().installed, ["b", "a", "c"]);
-  assert.deepEqual(harness.state().menuOrder, ["b", "a", "c"]);
+  assert.equal(page.sorting(), false);
+  assert.deepEqual(page.names(), ["a"]);
+  assert.deepEqual(page.context.settings.menu_order, ["b", "a", "c"]);
+  assert.equal(page.button().disabled, false);
 }
 
-async function testFreshListInvalidatesSave() {
-  const write = deferred();
-  const harness = await startForSave(() => write.promise);
-  const saving = harness.context.applyOrder();
-  vm.runInContext("sorting = false", harness.context);
-  harness.context.installed = [{ name: "a" }, { name: "b" }, { name: "c" }];
-  write.resolve({ ok: "Saved." });
+/* The second press shows the new order at once and sends it as one write; settings
+   reloaded before the write landed do not take it back. */
+async function testSaveShowsTheOrderAtOnce() {
+  const page = sortingContext();
+  await page.started();
+  page.context.installed = [{ name: "c" }, { name: "a" }, { name: "b" }];
+  const saving = page.context.applyOrder();
+  assert.equal(page.sorting(), false);
+  assert.deepEqual(page.context.settings.menu_order, ["c", "a", "b"]);
+  assert.equal(page.button().disabled, true, "one write at a time");
+  const write = page.asked.at(-1);
+  assert.equal(write.url, "/api/apps/order");
+  assert.deepEqual(JSON.parse(write.body).order, ["c", "a", "b"]);
+  page.context.settings = { menu_order: ["b", "a", "c"] };
+  page.answer("/api/apps/order").resolve({ ok: "Saved." });
   await saving;
-  assert.equal(harness.state().sorting, false);
-  assert.equal(harness.toasts.length, 0, "an old write does not report over a fresh list");
-  assert.equal(harness.elements.get("sort-apps").disabled, false);
+  assert.deepEqual(page.context.settings.menu_order, ["c", "a", "b"]);
+  assert.deepEqual(page.toasts, ["Saved."]);
+  assert.equal(page.button().disabled, false);
+}
+
+/* A refused order puts the old one back and reloads the list; a busy or sleeping
+   device keeps the draft for the next press. */
+async function testRefusals() {
+  const cases = [
+    { error: Object.assign(new Error("Invalid order."), { status: 400 }), keeps: false, toasts: 1 },
+    { error: Object.assign(new Error("Device busy."), { status: 503 }), keeps: true, toasts: 1 },
+    { error: Object.assign(new Error("Asleep."), { deviceAsleep: true }), keeps: true, toasts: 0 },
+  ];
+  for (const { error, keeps, toasts } of cases) {
+    const page = sortingContext();
+    await page.started();
+    page.context.installed = [{ name: "c" }, { name: "a" }, { name: "b" }];
+    const saving = page.context.applyOrder();
+    page.answer("/api/apps/order").reject(error);
+    await saving;
+    assert.deepEqual(page.context.settings.menu_order, ["b", "a", "c"], error.message);
+    assert.equal(page.sorting(), keeps, error.message);
+    assert.deepEqual(page.names(), ["c", "a", "b"], error.message);
+    assert.deepEqual(page.loads, keeps ? [] : [["apps", false]], error.message);
+    assert.equal(page.toasts.length, toasts, error.message);
+    assert.equal(page.button().disabled, false);
+  }
+}
+
+/* Settings and a list reloaded during the write are the device's: a refusal leaves them. */
+async function testRefusalAfterReload() {
+  const page = sortingContext();
+  await page.started();
+  page.context.installed = [{ name: "c" }, { name: "a" }, { name: "b" }];
+  const saving = page.context.applyOrder();
+  page.context.settings = { menu_order: ["a", "c", "b"] };
+  page.context.installed = [{ name: "a" }, { name: "b" }, { name: "c" }];
+  page.answer("/api/apps/order").reject(Object.assign(new Error("Device busy."), { status: 503 }));
+  await saving;
+  assert.deepEqual(page.context.settings.menu_order, ["a", "c", "b"]);
+  assert.equal(page.sorting(), false, "no draft is left to retry");
+  assert.deepEqual(page.loads, []);
 }
 
 /* While sorting, drawTiles takes the tiles as they stand and wires the drag;
@@ -272,32 +279,23 @@ function testDrawTilesFollowsTheDraft() {
   assert.equal(byId("sort-apps").attributes["aria-pressed"], "true");
   assert.equal(byId("tiles").classList.contains("sorting"), true,
     "the tiles carry the sorting class while they are dragged");
-  wire.length = 0;
-  context.sorting = { saving: true };
-  context.drawTiles();
-  assert.deepEqual(byId("tiles").children.map(tile => tile.name), ["b", "a"],
-    "an optimistic save shows the saved order without enabling another drag");
-  assert.equal(wire.length, 0);
-  assert.equal(byId("sort-apps").attributes["aria-pressed"], "false");
-  assert.equal(byId("tiles").classList.contains("sorting"), false);
+  /* A rebuild ends a drag under way: the drag stops before the tiles change under it. */
   let stops = 0;
   context.dragStop = () => { stops++; };
   context.drawTiles();
-  assert.equal(stops, 1, "a rebuild ends a drag under way before the tiles change");
+  assert.equal(stops, 1, "the drag under way ends before the tiles change");
 }
 
-async function test() {
-  testOrderAfterDrop();
-  testDrawTilesFollowsTheDraft();
-  await testOptimisticStart();
-  await testRefreshFailure();
-  await testOptimisticSaveAndStaleRead();
-  await testOptimisticRollback();
-  await testBusyAndAsleepKeepDraft();
-  await testReadAfterRetryDoesNotOverwriteDraft();
-  await testFreshListInvalidatesSave();
-  console.log("test_app_order: drag, optimistic sorting, rollback and stale answers passed.");
-}
-
-module.exports = test;
-if (require.main === module) test().catch(error => { console.error(error); process.exitCode = 1; });
+testOrderAfterDrop();
+testDrawTilesFollowsTheDraft();
+void (async () => {
+  await testSortStartsAtOnce();
+  await testSortWithoutTheList();
+  await testDraggedDraftTakesTheDeviceList();
+  await testFailedReadEndsTheSession();
+  await testFreshListEndsTheSession();
+  await testSaveShowsTheOrderAtOnce();
+  await testRefusals();
+  await testRefusalAfterReload();
+  console.log("test_app_order: drop place, sort mode and the one write passed.");
+})().catch(error => { console.error(error); process.exitCode = 1; });

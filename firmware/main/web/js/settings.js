@@ -54,15 +54,12 @@ function drawSettingsState() {
   else sayState(byId("settings-state"), stateOf("settings"), loadSettings);
 }
 
-async function loadSettings(options, redraw = true, preserveSettings = false) {
-  let next;
+async function loadSettings(options) {
   try {
-    next = await reading("settings", () => ask("/api/settings", options));
-    if (!preserveSettings) settings = next;
+    settings = await reading("settings", () => ask("/api/settings", options));
   } finally {
-    if (!preserveSettings) drawSettingsState();
+    drawSettingsState();
   }
-  if (preserveSettings) return next;
   setLanguage(settings.language);
   for (const key of ["device_name", "ntp_server", "refresh_min_data_s", "refresh_keepalive_h"])
     {byId(key).value = settings[key];}
@@ -99,9 +96,8 @@ async function loadSettings(options, redraw = true, preserveSettings = false) {
   drawClock();
   drawDefaultApp(settings.default_app || "");
   drawStatus();
-  if (redraw) drawTiles();
+  drawTiles();
   scheduleReachability();
-  return next;
 }
 
 /* None, and every application there is; a removed application stays in the list while it
