@@ -630,13 +630,17 @@ function drawCatalog() {
 byId("catalog-search").addEventListener("input", drawCatalog);
 byId("clear-catalog-search").addEventListener("click", () => { byId("catalog-search").value = ""; drawCatalog(); });
 
-/* Tiles follow the device's menu order, as the user set it on the device; one it does not
- * name yet (installed since) goes first. */
-function inMenuOrder(apps) {
-  const order = settings.menu_order || [];
+/* Applications in the order the names stand; one the order does not name yet (installed
+ * since) goes first. */
+function inOrder(apps, order) {
   const place = app => order.indexOf(app.name);
   return apps.map((app, at) => ({ app, at })).sort((a, b) => place(a.app) - place(b.app) || a.at - b.at)
     .map(({ app }) => app);
+}
+
+/* Tiles follow the device's menu order, as the user set it on the device. */
+function inMenuOrder(apps) {
+  return inOrder(apps, settings.menu_order || []);
 }
 
 /* ---- sorting the installed applications ----
@@ -645,7 +649,6 @@ function inMenuOrder(apps) {
  * do not change while they are dragged. */
 const SORT_ICON = ["...........", "..#.....#..", ".###....#..", "..#.....#..", "..#.....#..",
                    "..#.....#..", "..#.....#..", "..#.....#..", "..#....###.", "..#.....#..", "..........."];
-/* A session object invalidates pending reads and writes when loadApps() clears sorting. */
 let sorting = false;
 /* The drag under way, if any. A rebuild of the tiles ends it: drawTiles() calls it
  * before the tiles change under it. */
@@ -692,7 +695,7 @@ function wireTileDrag(box, have) {
     drawTiles();
   };
   box.addEventListener("pointerdown", event => {
-    if (!sorting || sorting.saving || drag || event.button !== 0 || event.target.closest("button")) return;
+    if (!sorting || drag || event.button !== 0 || event.target.closest("button")) return;
     drag = { x: event.clientX, y: event.clientY, started: false };
     dragStop = () => stop(false);
     box.setPointerCapture(event.pointerId);
@@ -736,91 +739,83 @@ function wireTileDrag(box, have) {
   box.addEventListener("pointercancel", () => stop(false));
 }
 
+/* The tiles are taken at once and the drag starts from them. The press that sends the
+ * order waits until the device's order and list are read: the order sent names the
+ * applications the device holds. */
 async function startSorting() {
-  if (sorting) return;
-  const previous = { installed, menuOrder: settings.menu_order };
-  const session = { saving: false, submitted: false };
-  sorting = session;
-  byId("sort-apps").disabled = false;
+  const button = byId("sort-apps");
+  button.disabled = true;
+  /* No tiles stand until the list is read: the press reloads it. */
+  if (stateOf("apps") !== "ready") {
+    await loadApps(false).catch(() => {});
+    button.disabled = false;
+    return;
+  }
   /* The device lists applications by title; the drag starts from the menu's order. */
   installed = inMenuOrder(installed);
   const draft = installed;
+  sorting = true;
   drawTiles();
   try {
-    const [freshSettings, freshApps] = await Promise.all([
-      loadSettings(undefined, false, true),
-      loadApps(false, undefined, true),
-    ]);
-    if (sorting !== session || session.submitted) return;
-    settings.menu_order = freshSettings.menu_order;
-    if (installed === draft && !dragStop) {
-      installed = inMenuOrder(freshApps);
-      drawTiles();
-    }
+    const [held, list] = await Promise.all([ask("/api/settings"), ask("/api/apps")]);
+    /* A fresh list ended the session meanwhile. */
+    if (!sorting) return;
+    settings.menu_order = held.menu_order;
+    /* A dragged draft keeps its order over the device's list. */
+    const next = installed === draft ? inMenuOrder(list) : inOrder(list, installed.map(have => have.name));
+    const names = apps => apps.map(have => have.name).join("\n");
+    const moved = names(next) !== names(installed);
+    installed = next;
+    /* The same tiles in the same places leave a drag under way as it is. */
+    if (moved || !dragStop) drawTiles();
   } catch (error) {
-    if (sorting !== session || session.submitted) return;
+    if (!sorting) return;
     if (!error.deviceAsleep) toast(translated(error.message) || error.message, "error");
-    if (installed !== draft || dragStop) return;
+    /* A draft without the device's list cannot be sent: the session ends. */
     sorting = false;
-    installed = previous.installed;
-    settings.menu_order = previous.menuOrder;
     drawTiles();
+  } finally {
+    button.disabled = false;
   }
 }
 
+/* The tiles take the new order before the device answers; a refusal puts the old one back. */
 async function applyOrder() {
-  if (!sorting || sorting.saving) return;
-  const session = sorting === true ? { saving: false, submitted: false } : sorting;
-  if (sorting === true) sorting = session;
   const button = byId("sort-apps");
-  const previous = { installed, menuOrder: settings.menu_order };
   const draft = installed, order = installed.map(have => have.name);
-  session.submitted = true;
-  session.saving = true;
-  button.disabled = true;
+  const previous = settings.menu_order;
   settings.menu_order = order;
+  sorting = false;
+  button.disabled = true;
   drawTiles();
   try {
     await ask("/api/apps/order", post({ order }));
-    if (sorting !== session) return;
-    sorting = false;
+    /* Settings reloaded during the write may hold the order before it. */
+    settings.menu_order = order;
     toast("Saved.");
   } catch (error) {
-    if (sorting !== session) {
-      if (!sorting) settings.menu_order = previous.menuOrder;
-      return;
-    }
+    /* Settings reloaded meanwhile hold the device's order: it stays. */
+    if (settings.menu_order === order) settings.menu_order = previous;
     if (!error.deviceAsleep) toast(translated(error.message) || error.message, "error");
-    if (installed !== draft) {
-      sorting = false;
-      settings.menu_order = previous.menuOrder;
-      return;
-    }
+    /* A fresh list replaced the draft meanwhile: nothing is left to retry. */
+    if (installed !== draft) return;
     if (error.status === 503 || error.deviceAsleep) {
-      settings.menu_order = previous.menuOrder;
-      session.saving = false;
+      /* A busy or sleeping device: the draft stays for the next press. */
+      sorting = true;
     } else {
-      sorting = false;
-      session.saving = false;
-      installed = previous.installed;
-      settings.menu_order = previous.menuOrder;
-      drawTiles();
-      /* The order is not the device's to take: read what it holds anew. */
+      /* The order is not the device's to take: reload what it holds. */
       await loadApps(false).catch(() => {});
     }
   } finally {
-    if (!sorting || sorting === session) {
-      session.saving = false;
-      button.disabled = false;
-      drawTiles();
-    }
+    button.disabled = false;
+    drawTiles();
   }
 }
 
 byId("sort-apps").append(pixels(SORT_ICON, 2));
 byId("sort-apps").addEventListener("click", () => {
-  if (sorting && !sorting.saving) void applyOrder();
-  else if (!sorting) void startSorting();
+  if (sorting) void applyOrder();
+  else void startSorting();
 });
 
 function drawTiles() {
@@ -831,12 +826,11 @@ function drawTiles() {
   }
   byId("auto-update-apps").setAttribute("aria-pressed", String(Boolean(settings.app_auto_update)));
   /* While sorting, the tiles stand as they were dragged; otherwise as the device holds them. */
-  const drafting = Boolean(sorting) && !sorting.saving;
-  const list = drafting ? installed : inMenuOrder(installed);
+  const list = sorting ? installed : inMenuOrder(installed);
   const tiles = list.map(have => tile(have, offered.find(offer => offer.app.name === have.name)));
-  if (drafting) list.forEach((have, at) => wireTileDrag(tiles[at], have));
-  byId("sort-apps").setAttribute("aria-pressed", String(drafting));
-  byId("tiles").classList.toggle("sorting", drafting);
+  if (sorting) list.forEach((have, at) => wireTileDrag(tiles[at], have));
+  byId("sort-apps").setAttribute("aria-pressed", String(sorting));
+  byId("tiles").classList.toggle("sorting", sorting);
   if (stateOf("apps") !== "ready") sayState(byId("tiles"), stateOf("apps"), loadApps);
   else if (!tiles.length) sayState(byId("tiles"), "empty");
   else byId("tiles").replaceChildren(...tiles);
@@ -877,21 +871,17 @@ byId("auto-update-apps").addEventListener("click", async () => {
 /* Tiles are drawn as soon as the device reports what it holds. What was removed and left its
  * settings belongs to the catalog and is asked afterwards (the device takes half a second).
  * `andRemoved`: false at start, where the catalog's reading asks when done. */
-async function loadApps(andRemoved = true, options, preserveSorting = false) {
-  /* A fresh list ends the sort session unless the caller is refreshing its draft. */
-  if (!preserveSorting) sorting = false;
-  let next;
+async function loadApps(andRemoved = true, options) {
+  /* A fresh list ends the sort session: the draft was built on the old one. */
+  sorting = false;
   try {
-    next = await reading("apps", () => ask("/api/apps", options));
-    if (!preserveSorting) installed = next;
+    installed = await reading("apps", () => ask("/api/apps", options));
   } finally {
-    if (!preserveSorting) drawTiles();
+    drawTiles();
   }
-  if (preserveSorting) return next;
   drawDefaultApp();
   openInside(wantedInside);
   if (andRemoved) loadRemoved().catch(() => {});
-  return next;
 }
 
 async function loadRemoved(options) {
